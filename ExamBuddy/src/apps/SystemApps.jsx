@@ -147,23 +147,6 @@ export function CalculatorApp() {
     </div>
   );
 }
-
-const SYSTEM_INFO_FEATURES = [
-  ["Syllabus-aligned learning", "Content is generated from your own uploaded syllabus, textbooks and notes, so answers stay grounded in your material."],
-  ["Notes and practice", "Detailed notes, concise summaries, flashcards, mind maps, quizzes, MCQs and sample question papers."],
-  ["Chatbot and voice assistant", "Clear doubts by text or voice, explained in simple language from your uploaded material."],
-  ["Personalised study planner", "Splits the syllabus into realistic tasks based on your exam dates and preferences."],
-  ["Gamified study", "Streaks, badges and small learning games to keep preparation engaging."],
-  ["Documents and progress", "Organise uploaded documents and track progress, streaks and study analytics."],
-  ["Offline-friendly", "Designed to keep core features working with limited or unstable internet."],
-];
-
-const SYSTEM_INFO_UPCOMING = [
-  "Core flows (upload, processing, content generation, planner and games) are being implemented and tested with real notes and sample syllabi.",
-  "Interfaces, performance and feature coverage may change as feedback from students is collected.",
-  "Setup documentation will be finalised after the first stable prototype.",
-];
-
 export function SystemInfoApp() {
   // position/width/textAlign/opacity override the global h4 rule in Windows7.css.
   const sectionTitle = {
