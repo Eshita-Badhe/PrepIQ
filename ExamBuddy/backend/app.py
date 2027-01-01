@@ -1158,6 +1158,69 @@ def save_thread():
 
     return jsonify({"thread": {"id": thread_id, "title": title}})
 
+
+def _owned_thread_user_id(username):
+    """Resolve username -> user_id for thread rename/delete, or None."""
+    if not username or supabase_server is None:
+        return None
+    return get_user_id_by_username(username)
+
+
+@app.route("/api/chat-threads/<thread_id>", methods=["PATCH"])
+def rename_thread(thread_id):
+    data = request.get_json(silent=True) or {}
+    username = data.get("username")
+    title = (data.get("title") or "").strip()[:80]
+
+    if not title:
+        return jsonify({"error": "title required"}), 400
+
+    user_id = _owned_thread_user_id(username)
+    if not user_id:
+        return jsonify({"error": "unknown user"}), 400
+
+    resp = (
+        supabase_server.table("chat_threads")
+        .update({"title": title})
+        .eq("id", thread_id)
+        .eq("user_id", user_id)
+        .execute()
+    )
+    if not (resp.data or []):
+        return jsonify({"error": "thread not found"}), 404
+
+    return jsonify({"thread": {"id": thread_id, "title": title}})
+
+
+@app.route("/api/chat-threads/<thread_id>", methods=["DELETE"])
+def delete_thread(thread_id):
+    username = request.args.get("username")
+
+    user_id = _owned_thread_user_id(username)
+    if not user_id:
+        return jsonify({"error": "unknown user"}), 400
+
+    # Only the owner can delete: verify the thread belongs to this user first.
+    resp = (
+        supabase_server.table("chat_threads")
+        .select("id")
+        .eq("id", thread_id)
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    if not (resp.data or []):
+        return jsonify({"error": "thread not found"}), 404
+
+    supabase_server.table("chat_messages").delete().eq(
+        "thread_id", thread_id
+    ).execute()
+    supabase_server.table("chat_threads").delete().eq("id", thread_id).eq(
+        "user_id", user_id
+    ).execute()
+
+    return jsonify({"ok": True})
+
 # ---------- NOTES --------------
 @app.route("/api/generate-notes", methods=["POST"])
 def api_generate_notes():
