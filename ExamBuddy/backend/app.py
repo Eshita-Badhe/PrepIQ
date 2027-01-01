@@ -194,7 +194,7 @@ def api_verify_otp():
     user_otp = data.get('otp')
     stored_otp = session.get('otp')
     stored_time = session.get('otp_time')
-        if is_otp_expired(stored_otp, stored_time):
+    if is_otp_expired(stored_otp, stored_time):
         return jsonify({"success": False, "msg": "OTP expired"})
     if otp_matches(user_otp, stored_otp):
         session.pop('otp', None)
