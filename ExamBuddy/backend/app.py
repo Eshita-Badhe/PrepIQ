@@ -1903,14 +1903,16 @@ Return ONLY valid JSON:
 def generate_game():
     data = request.get_json(silent=True) or {}
 
-    username = normalize_username(data.get("username"))
-    topic = (data.get("topic") or "").strip()
-    game_type = (data.get("game_type") or "").strip()
+    username = normalize_username(data.get("username")) if isinstance(data.get("username"), str) else None
+    topic = data.get("topic").strip() if isinstance(data.get("topic"), str) else ""
+    game_type = data.get("game_type").strip() if isinstance(data.get("game_type"), str) else ""
 
     if not username:
         return jsonify(error="Username missing"), 400
     if not topic or not game_type:
         return jsonify(error="Topic or game type missing"), 400
+    if game_type not in ("quiz", "flashcards", "riddles", "recall", "mystery"):
+        return jsonify(error="Unsupported game type"), 400
 
     chunks = get_topic_chunks(username, topic)
     if not chunks:
@@ -1922,18 +1924,35 @@ def generate_game():
         print("❌ GAME GENERATION ERROR:", e)
         return jsonify(error="Failed to generate game"), 500
 
+    if not isinstance(content, list) or not content:
+        return jsonify(error="Failed to generate game"), 502
+
     return jsonify(success=True, content=content), 200
 
 @app.route("/api/games/submit", methods=["POST"])
 def submit_game():
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
+
+    username = normalize_username(data.get("username")) if isinstance(data.get("username"), str) else None
+    game_type = data.get("game_type").strip() if isinstance(data.get("game_type"), str) else ""
+    topic = data.get("topic").strip() if isinstance(data.get("topic"), str) else ""
+    score = data.get("score")
+
+    if not username or not game_type or not topic:
+        return jsonify(error="Username, game type and topic are required"), 400
+    if score is not None and (isinstance(score, bool) or not isinstance(score, (int, float))):
+        return jsonify(error="Score must be a number"), 400
+
+    user_id = get_user_id_by_username(username)
+    if not user_id:
+        return jsonify(error="User not found"), 404
 
     supabase_server.table("game_sessions").insert({
-        "user_id": get_user_id_by_username(data["username"]),
-        "game_type": data["game_type"],
-        "topic": data["topic"],
+        "user_id": user_id,
+        "game_type": game_type,
+        "topic": topic,
         "title": data.get("title"),
-        "score": data.get("score"),
+        "score": score,
     }).execute()
 
     return jsonify(success=True)
