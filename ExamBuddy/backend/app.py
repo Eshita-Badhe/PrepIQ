@@ -139,6 +139,34 @@ def normalize_username(raw):
     return raw.strip().replace(" ", "_")
 
 
+def ensure_profile_row(user_id, username=None):
+    """Insert the user's profiles row if it is missing.
+
+    profiles.id is the users.id, so upserting on id creates the row once
+    and never duplicates it. Existing values are left untouched because
+    ignore_duplicates keeps the stored row on conflict.
+    Returns True when a row is present afterwards.
+    """
+    if not supabase_available():
+        return False
+    try:
+        supabase_server.table("profiles").upsert(
+            {
+                "id": str(user_id),
+                "full_name": username or "",
+                "role": "Student",
+                "streak": 0,
+                "details": "",
+            },
+            on_conflict="id",
+            ignore_duplicates=True,
+        ).execute()
+        return True
+    except Exception as e:
+        print("ENSURE PROFILE ERROR:", e)
+        return False
+
+
 # ---------- Email validation ----------
 def is_email_valid(email):
     pattern = r'^[\w\.-]+@[\w\.-]+\.\w+$'
@@ -249,6 +277,12 @@ def api_register():
         if getattr(insert, "error", None):
             return jsonify({"error": str(insert.error)}), 500
 
+        # Create the matching profiles row (id = users.id, upserted so it
+        # can never duplicate). If this fails, GET /api/profile retries it.
+        inserted_rows = getattr(insert, "data", None) or []
+        if inserted_rows and inserted_rows[0].get("id"):
+            ensure_profile_row(inserted_rows[0]["id"], username)
+
         return jsonify({"success": True, "message": "User registered successfully!"}), 201
 
     except Exception as e:
@@ -335,7 +369,7 @@ def api_profile():
         # users table: get base info
         user_resp = (
             supabase_server.table("users")
-            .select("id, username, email")
+            .select("id, username, email, account_type")
             .eq("id", str(current_user.id))
             .limit(1)
             .execute()
@@ -348,6 +382,10 @@ def api_profile():
         user_id = user_row["id"]
         username = user_row.get("username")
         email = user_row.get("email")
+        account_type = user_row.get("account_type")
+
+        # Older accounts may have no profiles row yet; insert it once.
+        ensure_profile_row(user_id, username)
 
         # profiles table: matches screenshot columns
         prof_resp = (
@@ -358,29 +396,72 @@ def api_profile():
             .execute()
         )
         prof_rows = getattr(prof_resp, "data", None) or []
-        if not prof_rows:
-            return jsonify(success=False, msg="Profile not found"), 404
-
-        row = prof_rows[0]
+        row = prof_rows[0] if prof_rows else {}
 
         name = row.get("full_name") or username or "USER"
         role = row.get("role") or "Student"
         streak = row.get("streak") or 0
-        last_seen = row.get("last_seen") or "Today"
+        last_seen = row.get("last_seen") or ""
         details = row.get("details") or ""
 
-        # simple completeness: require name and role and details
-        is_complete = bool(name.strip()) and bool(role.strip()) and bool(details.strip())
+        # completeness is judged on stored values, not display fallbacks
+        is_complete = (
+            bool((row.get("full_name") or "").strip())
+            and bool((row.get("role") or "").strip())
+            and bool(details.strip())
+        )
+
+        # Progress/activity from data that already exists: chat threads
+        # and LLM memories. Failures here must not break the profile.
+        chat_threads = None
+        memories_count = None
+        recent_activity = []
+        try:
+            threads_resp = (
+                supabase_server.table("chat_threads")
+                .select("id, title, created_at", count="exact")
+                .eq("user_id", str(user_id))
+                .order("created_at", desc=True)
+                .limit(5)
+                .execute()
+            )
+            chat_threads = getattr(threads_resp, "count", None)
+            for t in getattr(threads_resp, "data", None) or []:
+                recent_activity.append({
+                    "type": "chat",
+                    "title": t.get("title") or "Chat",
+                    "at": t.get("created_at"),
+                })
+        except Exception as e:
+            print("PROFILE THREADS ERROR:", e)
+        try:
+            mem_resp = (
+                supabase_server.table("memories")
+                .select("summary", count="exact")
+                .eq("user_id", str(user_id))
+                .limit(1)
+                .execute()
+            )
+            memories_count = getattr(mem_resp, "count", None)
+        except Exception as e:
+            print("PROFILE MEMORIES COUNT ERROR:", e)
 
         profile = {
             "id": user_id,
             "name": name,
+            "username": username or "",
             "role": role,
             "streak": streak,
             "lastSeen": last_seen,
             "details": details,
             "email": email,
+            "accountType": account_type or "",
             "isComplete": is_complete,
+            "stats": {
+                "chatThreads": chat_threads,
+                "memories": memories_count,
+            },
+            "recentActivity": recent_activity,
         }
 
         return jsonify(success=True, profile=profile)
@@ -394,31 +475,107 @@ def api_profile_update():
     if not current_user.is_authenticated:
         return jsonify(success=False, msg="Not authenticated"), 401
 
-    data = request.json or {}
+    data = request.get_json(silent=True) or {}
     try:
         user_id = str(current_user.id)
 
-        # update profiles table based on form
-        update_fields = {
-            "full_name": data.get("name"),
-            "role": data.get("role"),
-            "details": data.get("details"),
-        }
-        update_fields = {k: v for k, v in update_fields.items() if v is not None}
+        # Username lives in the users table and must stay unique. It is
+        # only changed when explicitly sent, never synced from the name.
+        new_username = data.get("username")
+        if new_username is not None:
+            new_username = str(new_username).strip()
+            # Only a changed username is validated, so accounts created
+            # before these rules can still save their other details.
+            if new_username != current_user.username:
+                if not re.fullmatch(r"[A-Za-z0-9_.-]{3,30}", new_username):
+                    return jsonify(
+                        success=False,
+                        msg="Username must be 3-30 characters: letters, numbers, _ . -",
+                    ), 400
+                taken, taken_err = safe_single_row("users", "id", username=new_username)
+                if taken_err:
+                    return jsonify(success=False, msg="Could not check username"), 500
+                if taken and str(taken.get("id")) != user_id:
+                    return jsonify(success=False, msg="Username already taken"), 400
+                supabase_server.table("users").update(
+                    {"username": new_username}
+                ).eq("id", user_id).execute()
 
-        if update_fields:
-            supabase_server.table("profiles").update(update_fields).eq("id", user_id).execute()
+        # Profile fields live in the profiles table. Upserting on id
+        # inserts the row when it is missing and updates it otherwise,
+        # so saving twice never creates a duplicate profile.
+        update_fields = {"id": user_id}
+        if "name" in data:
+            update_fields["full_name"] = str(data.get("name") or "").strip()
+        if "role" in data:
+            update_fields["role"] = str(data.get("role") or "").strip()
+        if "details" in data:
+            update_fields["details"] = str(data.get("details") or "").strip()
 
-        # optional: sync username in users table from name
-        if data.get("name"):
-            supabase_server.table("users").update(
-                {"username": data["name"]}
-            ).eq("id", user_id).execute()
+        if len(update_fields) > 1:
+            supabase_server.table("profiles").upsert(
+                update_fields, on_conflict="id"
+            ).execute()
+        else:
+            ensure_profile_row(user_id, new_username or current_user.username)
 
-        return jsonify(success=True)
+        return jsonify(success=True, username=new_username or current_user.username)
 
     except Exception as e:
         print("PROFILE UPDATE ERROR:", e)
+        return jsonify(success=False, msg=str(e)), 500
+
+@app.route("/api/change-password", methods=["POST"])
+def api_change_password():
+    """Reset the password of the signed-in account.
+
+    The current password must match the stored hash first; the new one
+    follows the same strength rules as registration (Reg.jsx).
+    """
+    if not current_user.is_authenticated:
+        return jsonify(success=False, msg="Not authenticated"), 401
+
+    data = request.get_json(silent=True) or {}
+    current_password = data.get("currentPassword") or ""
+    new_password = data.get("newPassword") or ""
+    confirm_password = data.get("confirmPassword") or ""
+
+    if not current_password or not new_password:
+        return jsonify(success=False, msg="Current and new password are required"), 400
+    if new_password != confirm_password:
+        return jsonify(success=False, msg="New passwords do not match"), 400
+    if new_password == current_password:
+        return jsonify(success=False, msg="New password must be different"), 400
+    strong = (
+        len(new_password) >= 8
+        and re.search(r"[A-Z]", new_password)
+        and re.search(r"[a-z]", new_password)
+        and re.search(r"\d", new_password)
+        and re.search(r"[!@#$%^&*(),.?\":{}|<>_\-~`[\]\\;/+=]", new_password)
+        and not re.search(r"(password|qwerty|1234|prep|prepiq|admin|user)", new_password, re.I)
+        and not re.search(r"\s", new_password)
+    )
+    if not strong:
+        return jsonify(
+            success=False,
+            msg="Password needs 8+ characters with upper, lower, number and symbol, no spaces or common words",
+        ), 400
+
+    try:
+        user_data, user_err = safe_single_row(
+            "users", "id, password_hash", id=str(current_user.id)
+        )
+        if user_err or not user_data:
+            return jsonify(success=False, msg="User not found"), 404
+        if not check_password_hash(user_data["password_hash"], current_password):
+            return jsonify(success=False, msg="Current password is incorrect"), 400
+
+        supabase_server.table("users").update(
+            {"password_hash": generate_password_hash(new_password)}
+        ).eq("id", str(current_user.id)).execute()
+        return jsonify(success=True, msg="Password updated")
+    except Exception as e:
+        print("CHANGE PASSWORD ERROR:", e)
         return jsonify(success=False, msg=str(e)), 500
 
 @app.route("/api/delete-account", methods=["POST"])
@@ -506,6 +663,7 @@ def api_activity_ping():
     user_id = str(current_user.id)
 
     try:
+        ensure_profile_row(user_id, current_user.username)
         prof_resp = (
             supabase_server.table("profiles")
             .select("streak, last_seen")
@@ -514,10 +672,7 @@ def api_activity_ping():
             .execute()
         )
         rows = getattr(prof_resp, "data", None) or []
-        if not rows:
-            return jsonify(success=False, msg="Profile not found"), 404
-
-        row = rows[0]
+        row = rows[0] if rows else {}
         streak = row.get("streak") or 0
         last_seen = row.get("last_seen")
 
@@ -526,9 +681,12 @@ def api_activity_ping():
 
         if last_seen:
             # if last_seen is date or iso string, normalise:
-            last_date = (
-                last_seen if isinstance(last_seen, date) else date.fromisoformat(last_seen)
-            )
+            if isinstance(last_seen, datetime):
+                last_date = last_seen.date()
+            elif isinstance(last_seen, date):
+                last_date = last_seen
+            else:
+                last_date = date.fromisoformat(str(last_seen)[:10])
             if last_date == today:
                 pass
             elif last_date == yesterday:
@@ -538,9 +696,10 @@ def api_activity_ping():
         else:
             streak = 1
 
-        supabase_server.table("profiles").update(
-            {"streak": streak, "last_seen": today.isoformat()}
-        ).eq("id", user_id).execute()
+        supabase_server.table("profiles").upsert(
+            {"id": user_id, "streak": streak, "last_seen": today.isoformat()},
+            on_conflict="id",
+        ).execute()
 
         return jsonify(success=True, streak=streak)
 
@@ -565,11 +724,39 @@ def api_memories():
             .execute()
         )
         rows = getattr(resp, "data", None) or []
-        # Just return summaries as a list of strings for now
-        memories = [r.get("summary", "") for r in rows if r.get("summary")]
+        memories = [
+            {"summary": r.get("summary", ""), "created_at": r.get("created_at")}
+            for r in rows
+            if r.get("summary")
+        ]
         return jsonify(success=True, memories=memories)
     except Exception as e:
         print("MEMORIES FETCH ERROR:", e)
+        return jsonify(success=False, msg=str(e)), 500
+
+@app.route("/api/memories", methods=["DELETE"])
+def api_memories_delete():
+    """Delete one retained memory, or all of them with {"all": true}.
+
+    Scoped to the signed-in user. Memories are matched by summary text
+    because that (with user_id/created_at) is what the table exposes.
+    """
+    if not current_user.is_authenticated:
+        return jsonify(success=False, msg="Not authenticated"), 401
+
+    data = request.get_json(silent=True) or {}
+    user_id = str(current_user.id)
+    try:
+        query = supabase_server.table("memories").delete().eq("user_id", user_id)
+        if not data.get("all"):
+            summary = str(data.get("summary") or "")
+            if not summary.strip():
+                return jsonify(success=False, msg="Memory summary is required"), 400
+            query = query.eq("summary", summary)
+        query.execute()
+        return jsonify(success=True)
+    except Exception as e:
+        print("MEMORIES DELETE ERROR:", e)
         return jsonify(success=False, msg=str(e)), 500
 
 def summarize_thread_for_memory(messages, username: str) -> str:
