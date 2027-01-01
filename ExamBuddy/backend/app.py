@@ -17,6 +17,12 @@ from supabase import create_client, Client
 from dotenv import load_dotenv
 
 from rag_local import embed_local, search_faiss, ingest_single_file
+from notes_sources import (
+    SourceUnavailableError,
+    fetch_source_context,
+    normalize_notes,
+    structure_notes,
+)
 from langchain_groq import ChatGroq
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
@@ -1167,37 +1173,50 @@ def api_generate_notes():
     note_format = (data.get("note_format") or "detailed").strip()
     custom_prompt = (data.get("custom_prompt") or "").strip()
     username_raw = (data.get("username") or "").strip()
+    source_type = (data.get("source_type") or "uploaded").strip().lower()
+    source_url = (data.get("source_url") or "").strip()
 
     if not topic or not username_raw:
         return jsonify(success=False, error="Missing topic or username"), 400
+    if source_type not in {"uploaded", "url", "youtube"}:
+        return jsonify(success=False, error=f"Unsupported source type: {source_type}"), 400
+    if source_type in {"url", "youtube"} and not source_url:
+        return jsonify(success=False, error="Enter a source URL."), 400
 
     username = normalize_username(username_raw)
 
-    # ---------- 1) RAG QUERY ----------
-    try:
-        rag_query = f"{topic} {custom_prompt}".strip()
-        q_emb = embed_local([rag_query])[0]
-        results = search_faiss(username, None, q_emb, top_k=8)
-    except Exception as e:
-        print("RAG error:", e)
-        results = []
-
-    if not results:
-        return jsonify(
-            success=False,
-            error="No relevant uploaded notes found. Please upload notes first."
-        ), 400
-
-    context = "\n\n".join(
-        f"[{r['folder_title']} / {r['section_title']}] {r['content']}"
-        for r in results
-    )
+    # ---------- 1) SOURCE CONTEXT (uploaded RAG / online / YouTube) ----------
+    if source_type == "uploaded":
+        try:
+            rag_query = f"{topic} {custom_prompt}".strip()
+            q_emb = embed_local([rag_query])[0]
+            results = search_faiss(username, None, q_emb, top_k=8)
+        except Exception as e:
+            print("RAG error:", e)
+            results = []
+        if not results:
+            return jsonify(
+                success=False,
+                error="No relevant uploaded notes found. Please upload notes first, "
+                      "or choose an online resource / YouTube source."
+            ), 400
+        source_label = "Uploaded notes"
+        context = "\n\n".join(
+            f"[{r['folder_title']} / {r['section_title']}] {r['content']}"
+            for r in results
+        )
+    else:
+        try:
+            source_label, context = fetch_source_context(source_type, source_url)
+        except SourceUnavailableError as e:
+            return jsonify(success=False, error=str(e)), 422
 
     # ---------- 2) STRICT PROMPT ----------
     strict_system_prompt = (
         "You are PrepIQ.\n"
         "You MUST generate notes strictly and ONLY from the provided context.\n"
-        "If something is missing, explicitly write: 'Not found in uploaded notes'.\n"
+        "Use markdown: '# Topic', '## Section' headings and '- point' bullets.\n"
+        "If something is missing, explicitly write: 'Not found in the source'.\n"
         "Do NOT use outside knowledge."
     )
 
@@ -1223,33 +1242,40 @@ def api_generate_notes():
         print("LLM error:", e)
         return jsonify(success=False, error="LLM failed"), 500
 
+    raw_notes = normalize_notes(raw_notes, topic)
     if not raw_notes:
         return jsonify(success=False, error="Empty notes generated"), 500
+    structured = structure_notes(raw_notes, topic)
 
-    # ---------- 4) PDF ----------
-    pdf_bytes = notes_to_pdf_bytes(topic, note_format, raw_notes)
-
-    tmp = NamedTemporaryFile(delete=False, suffix=".pdf")
-    tmp.write(pdf_bytes)
-    tmp.flush()
-
-    pdf_file = FileStorage(
-        stream=open(tmp.name, "rb"),
-        filename=f"{topic.replace(' ', '_')}_{note_format}.pdf",
-        content_type="application/pdf",
-    )
-
-    # ---------- 5) UPLOAD ----------
-    paths = upload_generated_file_to_supabase(
-        root_type="generated_notes",
-        username=username,
-        title=f"{topic}_{note_format}_notes",
-        file_obj=pdf_file,
-    )
+    # ---------- 4) PDF + SAVE (notes stay available if saving fails) ----------
+    paths = []
+    save_error = None
+    try:
+        pdf_bytes = notes_to_pdf_bytes(topic, note_format, raw_notes)
+        pdf_file = FileStorage(
+            stream=BytesIO(pdf_bytes),
+            filename=f"{topic.replace(' ', '_')}_{note_format}.pdf",
+            content_type="application/pdf",
+        )
+        paths = upload_generated_file_to_supabase(
+            root_type="generated_notes",
+            username=username,
+            title=f"{topic}_{note_format}_notes",
+            file_obj=pdf_file,
+        )
+    except Exception as e:
+        print("GENERATED NOTES SAVE ERROR:", e)
+        save_error = "Notes generated, but saving to your library failed. Download them from the preview."
 
     return jsonify(
         success=True,
         notes=raw_notes,
+        structured=structured,
+        source=source_label,
+        source_type=source_type,
+        note_format=note_format,
+        saved=bool(paths),
+        save_error=save_error,
         pdf_paths=paths,
     )
 
