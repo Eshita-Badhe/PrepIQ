@@ -3,6 +3,7 @@ import './Reg.css';
 import ShowWin7Popup from './ShowWin7Popup';
 import userImg from './assets/user.png';
 import { useNavigate } from 'react-router-dom';
+import { getPasswordInfo } from './utils/passwordStrength';
 
 export default function Reg() {
   const [form, setForm] = useState({
@@ -30,25 +31,7 @@ export default function Reg() {
   };
 
   // --- Password strength rules (real-time) ---
-const passwordInfo = useMemo(() => {
-  const pwd = form.password || '';
-
-  const minLength = pwd.length >= 8;
-  const hasUpper = /[A-Z]/.test(pwd);
-  const hasLower = /[a-z]/.test(pwd);
-  const hasNumber = /\d/.test(pwd);
-  const hasSymbol = /[!@#$%^&*(),.?":{}|<>_\-~`[\]\\;/+=]/.test(pwd);
-  const noCommon =
-    !/(password|qwerty|1234|prep|prepiq|admin|user)/i.test(pwd);
-  const noSpaces = !/\s/.test(pwd);
-
-  const allOk =
-    minLength && hasUpper && hasLower && hasNumber && hasSymbol && noCommon && noSpaces;
-
-  return {
-    isStrong: allOk,
-  };
-}, [form.password]);
+  const passwordInfo = useMemo(() => getPasswordInfo(form.password), [form.password]);
 
 
 
