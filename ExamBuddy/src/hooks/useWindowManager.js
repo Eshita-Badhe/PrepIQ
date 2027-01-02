@@ -5,7 +5,7 @@ export function useWindowManager() {
   const [z, setZ] = useState([]); // Z-index stack
   const next = useRef(1);
 
-  function openWindow({ name, content, w = 520, h = 400, centered = true }) {
+  function openWindow({ name, content, icon, emoji, w = 520, h = 400, centered = true }) {
     const id = next.current++;
     const winW = typeof window !== "undefined" ? window.innerWidth : 1200;
     const winH = typeof window !== "undefined" ? window.innerHeight : 800;
@@ -13,7 +13,7 @@ export function useWindowManager() {
     const x = centered ? Math.max(20, (winW - w) / 2 + (Math.random() - 0.5) * 40) : 120 + Math.random() * 200;
     const y = centered ? Math.max(20, (winH - h) / 2 + (Math.random() - 0.5) * 40) : 80 + Math.random() * 120;
     
-    const win = { id, name, content, x, y, w, h, state: "normal" };
+    const win = { id, name, content, icon, emoji, x, y, w, h, state: "normal" };
     setWins((s) => [...s, win]);
     setZ((s) => [...s, id]);
     return id;
