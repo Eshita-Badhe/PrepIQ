@@ -14,6 +14,11 @@ import { DraggableCalendar, renderYearCalendar } from "./components/Calendar";
 import GenerateNotes from "./apps/GenerateNotes";
 import GenerateMindMap from "./apps/GenerateMindMaps";
 import SettingsApp from "./apps/SettingsApp";
+import {
+  loadSettings,
+  saveSettings,
+  subscribeSettings,
+} from "./apps/settingsStore";
 import FeedbackApp from "./apps/FeedbackApp";
 import GamesApp from "./apps/GamesApp";
 import VoiceBotApp from "./apps/VoiceBot";
@@ -95,7 +100,7 @@ function Taskbar({
   onStartMenu,
   isStartMenuOpen,
   darkMode,
-  setDarkMode,
+  onToggleTheme,
   time,
   date,
   onToggleCalendar,
@@ -173,9 +178,9 @@ function Taskbar({
         <button
           className="tray-btn"
           title={darkMode ? "Light mode" : "Dark mode"}
-          onClick={() => setDarkMode((d) => !d)}
+          onClick={onToggleTheme}
         >
-          {/* {darkMode ? "🌞" : "🌙"} */}
+          {darkMode ? "🌞" : "🌙"}
         </button>
 
         <div
@@ -210,7 +215,12 @@ export default function Win7Desktop() {
   } = useWindowManager();
 
   const [startOpen, setStartOpen] = useState(false);
-  const [darkMode, setDarkMode] = useState(false);
+  // Theme + wallpaper come from the shared settings store (Settings app /
+  // taskbar toggle), persisted in localStorage — see apps/settingsStore.js.
+  const [darkMode, setDarkMode] = useState(
+    () => loadSettings().theme === "dark"
+  );
+  const [background, setBackground] = useState(() => loadSettings().background);
   const [currentUser, setCurrentUser] = useState(null);
 
   const [time, setTime] = useState("");
@@ -271,6 +281,20 @@ export default function Win7Desktop() {
     return () => window.removeEventListener("openVoiceBot", handleOpenVoiceBot);
   }, [openWindow]);
 
+
+  // Apply settings changes live (Settings app, taskbar toggle, other tabs)
+  useEffect(
+    () =>
+      subscribeSettings((settings) => {
+        setDarkMode(settings.theme === "dark");
+        setBackground(settings.background);
+      }),
+    []
+  );
+
+  function handleToggleTheme() {
+    saveSettings({ theme: darkMode ? "light" : "dark" });
+  }
 
   // clock
   useEffect(() => {
@@ -410,7 +434,9 @@ const allPrograms = [
     >
       <div
         className="wallpaper"
-        style={{ backgroundImage: `url(${wallpaperImg})` }}
+        style={{
+          backgroundImage: `url("${background || wallpaperImg}")`,
+        }}
       />
 
       {/* Desktop Icons */}
@@ -461,7 +487,7 @@ const allPrograms = [
         onStartMenu={() => setStartOpen((s) => !s)}
         isStartMenuOpen={startOpen}
         darkMode={darkMode}
-        setDarkMode={setDarkMode}
+        onToggleTheme={handleToggleTheme}
         time={time}
         date={date}
         onToggleCalendar={() => setCalendarOpen((c) => !c)}
