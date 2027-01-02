@@ -798,6 +798,19 @@ def api_file_url():
     if not check_password_hash(stored_hash, password):
         return jsonify(success=False, hint='your pass')
 
+# ---------- Recycle Bin (Explorer delete / restore) ----------
+# Routes live in recycle_bin.py; app.py only injects its Supabase
+# client, Flask-Login user and username normaliser.
+from recycle_bin import register_recycle_bin_routes
+
+register_recycle_bin_routes(
+    app,
+    get_storage=lambda: supabase_server.storage.from_(STORAGE_BUCKET),
+    current_user=current_user,
+    normalize_username=normalize_username,
+    supabase_available=supabase_available,
+)
+
 # ---------- Chat Bot ----------
 llm = ChatGroq(
     groq_api_key=GROQ_API_KEY,
