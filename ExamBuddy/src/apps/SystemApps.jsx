@@ -148,5 +148,77 @@ export function CalculatorApp() {
   );
 }
 export function SystemInfoApp() {
-  return (<div><h3>System Info</h3><ul><li>OS: Windows 7 (Sim)</li></ul></div>);
+  // position/width/textAlign/opacity override the global h4 rule in Windows7.css.
+  const sectionTitle = {
+    margin: "18px 0 8px",
+    fontSize: 15,
+    color: "#38bdf8",
+    position: "static",
+    width: "auto",
+    textAlign: "left",
+    opacity: 1,
+  };
+  const bodyText = { margin: 0, fontSize: 14, lineHeight: 1.6, color: "#cbd5e1" };
+  const listStyle = { margin: 0, paddingLeft: 18, fontSize: 14, lineHeight: 1.6, color: "#cbd5e1" };
+
+  return (
+    <div
+      style={{
+        boxSizing: "border-box",
+        width: "100%",
+        maxWidth: 560,
+        height: "100%",
+        maxHeight: "100%",
+        margin: "0 auto",
+        padding: 16,
+        overflowY: "auto",
+        overflowWrap: "anywhere",
+        borderRadius: 16,
+        background: "rgba(15, 23, 42, 0.9)",
+        border: "1px solid rgba(148, 163, 184, 0.25)",
+        color: "#e5e7eb",
+      }}
+    >
+      <h3 style={{ margin: "0 0 4px" }}>System Info</h3>
+      <p style={{ ...bodyText, color: "#e5e7eb" }}>
+        <strong>PrepIQ – The AI Powered StudyMate</strong>
+      </p>
+      <ul style={{ ...listStyle, marginTop: 8 }}>
+        <li>OS: Windows 7 (Sim)</li>
+        <li>Status: Initial prototype, under active development</li>
+        <li>Built with: React, Python (Flask) and a retrieval-augmented generation (RAG) pipeline</li>
+      </ul>
+
+      <h4 style={sectionTitle}>Why PrepIQ?</h4>
+      <p style={bodyText}>
+        PrepIQ is made for students who often have no access to coaching classes, mentors or proper
+        academic guidance, especially in rural and semi-urban areas. It uses the resources a student
+        already has — class notes, textbook pages and syllabus — and turns them into structured,
+        motivating and exam-focused preparation support.
+      </p>
+
+      <h4 style={sectionTitle}>Features</h4>
+      <ul style={listStyle}>
+        {SYSTEM_INFO_FEATURES.map(([title, description]) => (
+          <li key={title}>
+            <strong style={{ color: "#e5e7eb" }}>{title}:</strong> {description}
+          </li>
+        ))}
+      </ul>
+
+      <h4 style={sectionTitle}>How it works</h4>
+      <p style={bodyText}>
+        Upload your syllabus, textbook pages and notes; PrepIQ processes them, generates study
+        material and answers from that material, and helps you learn, track progress and adapt
+        your plan.
+      </p>
+
+      <h4 style={sectionTitle}>Upcoming</h4>
+      <ul style={listStyle}>
+        {SYSTEM_INFO_UPCOMING.map(item => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  );
 }

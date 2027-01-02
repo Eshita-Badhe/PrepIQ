@@ -1,9 +1,21 @@
 // src/ChatbotAssistant.jsx - COMPLETE UPDATED CODE WITH PER-MESSAGE SPEAK BUTTONS
 import React, { useEffect, useRef, useState, useCallback } from "react";
 
+const threadActionStyle = {
+  padding: "4px 6px",
+  border: "none",
+  borderRadius: "6px",
+  background: "transparent",
+  color: "#9ca3af",
+  cursor: "pointer",
+  fontSize: "0.85rem",
+  flexShrink: 0,
+};
+
 export default function ChatBot({ username }) {
   const recognitionRef = useRef(null);
   const synthesisRef = useRef(null);
+  const inputRef = useRef(null);
 
   const [threads, setThreads] = useState([]); // [{id, title}]
   const [activeThreadId, setActiveThreadId] = useState(null);
@@ -11,22 +23,21 @@ export default function ChatBot({ username }) {
     { from: "bot", text: "Hi, I am your assistant. How can I help you?" },
   ]);
   const [input, setInput] = useState("");
-  const [inputRows, setInputRows] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [editingIndex, setEditingIndex] = useState(null);
+  const [editText, setEditText] = useState("");
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameText, setRenameText] = useState("");
   const [isListening, setIsListening] = useState(false);
   const [speakingMessageIndex, setSpeakingMessageIndex] = useState(null);
 
+  // Auto-expand the multiline input (up to ~4 lines), keeping entered text.
   useEffect(() => {
-  const textarea = document.querySelector('.chat-input');
-  if (textarea) {
-    textarea.style.height = 'auto';
-    const maxRows = 4;
-    const scrollHeight = textarea.scrollHeight;
-    const lineHeight = parseInt(getComputedStyle(textarea).lineHeight);
-    const newRows = Math.min(Math.ceil(scrollHeight / lineHeight), maxRows);
-    setInputRows(newRows);
-  }
-}, [input]);
+    const textarea = inputRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
+  }, [input]);
 
   // Initialize speech recognition and synthesis
   useEffect(() => {
@@ -40,7 +51,8 @@ export default function ChatBot({ username }) {
       recognitionRef.current.onstart = () => setIsListening(true);
       recognitionRef.current.onresult = (event) => {
         const transcript = event.results[0][0].transcript;
-        setInput(transcript);
+        // Append to anything already typed instead of replacing it.
+        setInput(prev => (prev.trim() ? `${prev.trimEnd()} ${transcript}` : transcript));
         setIsListening(false);
         recognitionRef.current.stop();
       };
@@ -55,6 +67,11 @@ export default function ChatBot({ username }) {
     if ('speechSynthesis' in window) {
       synthesisRef.current = window.speechSynthesis;
     }
+
+    return () => {
+      recognitionRef.current?.stop();
+      synthesisRef.current?.cancel();
+    };
   }, []);
 
   // Speak specific message by index
@@ -64,11 +81,14 @@ export default function ChatBot({ username }) {
       return;
     }
 
-    // Stop current speech if clicking same or different button
-    if (speakingMessageIndex !== null) {
+    // Clicking the speaking message stops it; clicking another switches to it.
+    if (speakingMessageIndex === messageIndex) {
       synthesisRef.current.cancel();
       setSpeakingMessageIndex(null);
       return;
+    }
+    if (speakingMessageIndex !== null) {
+      synthesisRef.current.cancel();
     }
 
     const msg = messages[messageIndex];
@@ -77,8 +97,11 @@ export default function ChatBot({ username }) {
     const utterance = new SpeechSynthesisUtterance(msg.text);
     
     utterance.onstart = () => setSpeakingMessageIndex(messageIndex);
-    utterance.onend = () => setSpeakingMessageIndex(null);
-    utterance.onerror = () => setSpeakingMessageIndex(null);
+    // Guard against a cancelled utterance clearing the new message's state.
+    utterance.onend = () =>
+      setSpeakingMessageIndex(prev => (prev === messageIndex ? null : prev));
+    utterance.onerror = () =>
+      setSpeakingMessageIndex(prev => (prev === messageIndex ? null : prev));
 
     // Prefer natural voices
     const voices = synthesisRef.current.getVoices();
@@ -108,7 +131,12 @@ export default function ChatBot({ username }) {
     if (isListening) {
       recognitionRef.current.stop();
     } else {
-      recognitionRef.current.start();
+      try {
+        recognitionRef.current.start();
+      } catch (e) {
+        // Already started; the onstart/onend handlers keep state in sync.
+        console.error('Speech recognition start error:', e);
+      }
     }
   }, [isListening]);
 
@@ -137,7 +165,11 @@ export default function ChatBot({ username }) {
       try {
         const res = await fetch(`http://localhost:5000/api/chat-threads/${activeThreadId}`);
         const data = await res.json();
-        setMessages(data.messages || []);
+        setMessages(
+          data.messages?.length
+            ? data.messages
+            : [{ from: "bot", text: "Hi, I am your assistant. How can I help you?" }]
+        );
       } catch (e) {
         console.error("Error loading thread messages", e);
       }
@@ -154,7 +186,9 @@ export default function ChatBot({ username }) {
       if (userMessages.length === 0) return;
 
       const firstUser = userMessages[0];
-      const title = firstUser.text.slice(0, 40);
+      const title =
+        threads.find(t => t.id === activeThreadId)?.title ||
+        firstUser.text.slice(0, 40);
 
       const payload = {
         username,
@@ -172,14 +206,18 @@ export default function ChatBot({ username }) {
 
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [messages, activeThreadId, username]);
+  }, [messages, activeThreadId, username, threads]);
 
   async function saveThread(updatedMessages) {
+    if (!username) return;
     const userMessages = updatedMessages.filter(m => m.from === "user");
     if (userMessages.length === 0) return;
 
     const firstUser = userMessages[0];
-    const title = firstUser.text.slice(0, 40);
+    // Keep a renamed title instead of overwriting it on every save.
+    const title =
+      threads.find(t => t.id === activeThreadId)?.title ||
+      firstUser.text.slice(0, 40);
     try {
       const res = await fetch("http://localhost:5000/api/chat-threads", {
         method: "POST",
@@ -214,26 +252,22 @@ export default function ChatBot({ username }) {
     ]);
   }
 
-  async function handleSend(e) {
-    e.preventDefault();
-    const trimmed = input.trim();
-    if (!trimmed) return;
+  // Send `history` (ending with the user message to answer) to the existing
+  // /chat endpoint and append + persist the bot reply.
+  async function requestReply(history) {
+    const lastUser = [...history].reverse().find(m => m.from === "user");
+    if (!lastUser) return;
 
-    const userMsg = { from: "user", text: trimmed };
-    const newHistory = [...messages, userMsg];
-
-    setMessages(newHistory);
-    setInput("");
+    setMessages(history);
     setLoading(true);
-
     try {
       const res = await fetch("http://localhost:5000/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          message: trimmed,
+          message: lastUser.text,
           username,
-          history: newHistory.map(m => ({
+          history: history.map(m => ({
             role: m.from === "user" ? "user" : "assistant",
             content: m.text,
           })),
@@ -243,7 +277,7 @@ export default function ChatBot({ username }) {
 
       const data = await res.json();
       const botText = data.reply ?? "Error: no reply from server";
-      const updatedMessages = [...newHistory, { from: "bot", text: botText }];
+      const updatedMessages = [...history, { from: "bot", text: botText }];
       setMessages(updatedMessages);
 
       await saveThread(updatedMessages);
@@ -255,6 +289,102 @@ export default function ChatBot({ username }) {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleSend(e) {
+    e.preventDefault();
+    const trimmed = input.trim();
+    if (!trimmed || loading) return;
+
+    setInput("");
+    await requestReply([...messages, { from: "user", text: trimmed }]);
+  }
+
+  // Enter sends; Shift+Enter inserts a new line (default textarea behaviour).
+  function handleInputKeyDown(e) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      handleSend(e);
+    }
+  }
+
+  function startEditing(index) {
+    setEditingIndex(index);
+    setEditText(messages[index].text);
+  }
+
+  // Editing a user message drops the replies after it and asks again.
+  async function saveEdit() {
+    const trimmed = editText.trim();
+    if (!trimmed || loading || editingIndex === null) return;
+    const history = [
+      ...messages.slice(0, editingIndex),
+      { from: "user", text: trimmed },
+    ];
+    setEditingIndex(null);
+    setEditText("");
+    await requestReply(history);
+  }
+
+  // Regenerate the reply to the most recent user message.
+  async function regenerateReply() {
+    if (loading) return;
+    const lastUserIndex = messages.map(m => m.from).lastIndexOf("user");
+    if (lastUserIndex === -1) return;
+    await requestReply(messages.slice(0, lastUserIndex + 1));
+  }
+
+  async function renameThread(threadId) {
+    const title = renameText.trim();
+    if (!title) return;
+    try {
+      const res = await fetch(
+        `http://localhost:5000/api/chat-threads/${threadId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, title }),
+        }
+      );
+      if (!res.ok) throw new Error(`Rename failed: ${res.status}`);
+      const data = await res.json();
+      setThreads(prev =>
+        prev.map(t => (t.id === threadId ? { ...t, title: data.thread.title } : t))
+      );
+      setRenamingId(null);
+      setRenameText("");
+    } catch (e) {
+      console.error("Error renaming thread", e);
+      alert("Could not rename this chat. Please try again.");
+    }
+  }
+
+  async function deleteThread(threadId) {
+    if (!window.confirm("Delete this chat thread? This cannot be undone.")) return;
+    try {
+      const res = await fetch(
+        `http://localhost:5000/api/chat-threads/${threadId}?username=${encodeURIComponent(username)}`,
+        { method: "DELETE" }
+      );
+      if (!res.ok) throw new Error(`Delete failed: ${res.status}`);
+      setThreads(prev => prev.filter(t => t.id !== threadId));
+      if (threadId === activeThreadId) {
+        setActiveThreadId(null);
+        setMessages([
+          { from: "bot", text: "Hi, I am your assistant. How can I help you?" },
+        ]);
+      }
+    } catch (e) {
+      console.error("Error deleting thread", e);
+      alert("Could not delete this chat. Please try again.");
+    }
+  }
+
+  // Follow the existing app navigation pattern (see App.jsx "openChatbot").
+  function openVoiceBot() {
+    window.dispatchEvent(
+      new CustomEvent("openVoiceBot", { detail: { username } })
+    );
   }
 
   return (
@@ -316,24 +446,103 @@ export default function ChatBot({ username }) {
 
         <div style={{ flex: 1, overflowY: "auto" }}>
           {threads.map(t => (
-            <button
+            <div
               key={t.id}
-              onClick={() => setActiveThreadId(t.id)}
               style={{
-                width: "100%",
-                textAlign: "left",
-                padding: "8px 10px",
+                display: "flex",
+                alignItems: "center",
+                gap: "2px",
                 borderRadius: "8px",
-                border: "none",
                 marginBottom: "4px",
-                cursor: "pointer",
                 background: t.id === activeThreadId ? "#111827" : "transparent",
-                color: t.id === activeThreadId ? "#f9fafb" : "#9ca3af",
-                fontSize: "0.9rem",
               }}
             >
-              {t.title}
-            </button>
+              {renamingId === t.id ? (
+                <>
+                  <input
+                    value={renameText}
+                    onChange={e => setRenameText(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter") renameThread(t.id);
+                      if (e.key === "Escape") setRenamingId(null);
+                    }}
+                    maxLength={80}
+                    autoFocus
+                    aria-label="New chat title"
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      padding: "6px 8px",
+                      borderRadius: "6px",
+                      border: "1px solid #3b82f6",
+                      background: "#020617",
+                      color: "#f9fafb",
+                      fontSize: "0.9rem",
+                      outline: "none",
+                    }}
+                  />
+                  <button
+                    onClick={() => renameThread(t.id)}
+                    title="Save title"
+                    aria-label="Save title"
+                    style={threadActionStyle}
+                  >
+                    ✓
+                  </button>
+                  <button
+                    onClick={() => setRenamingId(null)}
+                    title="Cancel rename"
+                    aria-label="Cancel rename"
+                    style={threadActionStyle}
+                  >
+                    ✕
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setActiveThreadId(t.id)}
+                    title={t.title}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      textAlign: "left",
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      border: "none",
+                      cursor: "pointer",
+                      background: "transparent",
+                      color: t.id === activeThreadId ? "#f9fafb" : "#9ca3af",
+                      fontSize: "0.9rem",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {t.title}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setRenamingId(t.id);
+                      setRenameText(t.title);
+                    }}
+                    title="Rename chat"
+                    aria-label={`Rename chat: ${t.title}`}
+                    style={threadActionStyle}
+                  >
+                    ✏️
+                  </button>
+                  <button
+                    onClick={() => deleteThread(t.id)}
+                    title="Delete chat"
+                    aria-label={`Delete chat: ${t.title}`}
+                    style={threadActionStyle}
+                  >
+                    🗑️
+                  </button>
+                </>
+              )}
+            </div>
           ))}
         </div>
       </div>
@@ -357,9 +566,31 @@ export default function ChatBot({ username }) {
             fontWeight: 1000,
             fontSize: "1.1rem",
             borderTopRightRadius: "20px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
           }}
         >
-          Chatbot Assistant
+          <span>Chatbot Assistant</span>
+          <button
+            type="button"
+            onClick={openVoiceBot}
+            title="Open VoiceBot"
+            style={{
+              padding: "6px 12px",
+              borderRadius: "9999px",
+              border: "1px solid rgba(255,255,255,0.35)",
+              background: "rgba(2,6,23,0.55)",
+              color: "#f9fafb",
+              fontSize: "0.85rem",
+              fontWeight: 600,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            🎙️ VoiceBot
+          </button>
         </div>
 
         <div
@@ -416,22 +647,145 @@ export default function ChatBot({ username }) {
                   </button>
                 )}
 
-                {/* MESSAGE BUBBLE */}
-                <div
-                  style={{
-                    padding: "8px 12px",
-                    borderRadius: "12px",
-                    background: m.from === "user"
-                      ? "rgba(70,130,240,0.9)"
-                      : "rgba(40,50,80,0.9)",
-                    whiteSpace: "pre-wrap",
-                    minHeight: "32px",
-                    display: "flex",
-                    alignItems: "center",
-                  }}
-                >
-                  {m.text}
-                </div>
+                {/* MESSAGE BUBBLE / INLINE EDITOR */}
+                {editingIndex === i ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: "220px" }}>
+                    <textarea
+                      value={editText}
+                      onChange={e => setEditText(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          saveEdit();
+                        }
+                        if (e.key === "Escape") setEditingIndex(null);
+                      }}
+                      autoFocus
+                      rows={3}
+                      aria-label="Edit message"
+                      style={{
+                        padding: "8px 12px",
+                        borderRadius: "12px",
+                        border: "1px solid #3b82f6",
+                        background: "rgba(5,10,25,0.9)",
+                        color: "#f5f5f5",
+                        outline: "none",
+                        fontSize: "1rem",
+                        fontFamily: "inherit",
+                        resize: "vertical",
+                      }}
+                    />
+                    <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end" }}>
+                      <button
+                        type="button"
+                        onClick={() => setEditingIndex(null)}
+                        style={{
+                          padding: "4px 12px",
+                          borderRadius: "9999px",
+                          border: "1px solid rgba(255,255,255,0.3)",
+                          background: "transparent",
+                          color: "#f5f5f5",
+                          cursor: "pointer",
+                          fontSize: "0.85rem",
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={saveEdit}
+                        disabled={loading || !editText.trim()}
+                        style={{
+                          padding: "4px 12px",
+                          borderRadius: "9999px",
+                          border: "none",
+                          background: loading || !editText.trim() ? "#666" : "#2f6ab8",
+                          color: "#fff",
+                          cursor: loading || !editText.trim() ? "default" : "pointer",
+                          fontSize: "0.85rem",
+                          fontWeight: 600,
+                        }}
+                      >
+                        Save &amp; resend
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      padding: "8px 12px",
+                      borderRadius: "12px",
+                      background: m.from === "user"
+                        ? "rgba(70,130,240,0.9)"
+                        : "rgba(40,50,80,0.9)",
+                      whiteSpace: "pre-wrap",
+                      minHeight: "32px",
+                      display: "flex",
+                      alignItems: "center",
+                      wordBreak: "break-word",
+                    }}
+                  >
+                    {m.text}
+                  </div>
+                )}
+
+                {/* ✏️ EDIT BUTTON - ONLY FOR USER MESSAGES */}
+                {m.from === "user" && editingIndex !== i && (
+                  <button
+                    type="button"
+                    onClick={() => startEditing(i)}
+                    disabled={loading}
+                    title="Edit message"
+                    aria-label="Edit message"
+                    style={{
+                      padding: "6px",
+                      borderRadius: "50%",
+                      border: "none",
+                      background: "#666",
+                      color: "#fff",
+                      cursor: loading ? "default" : "pointer",
+                      fontSize: "0.85rem",
+                      minWidth: "32px",
+                      height: "32px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      opacity: loading ? 0.5 : 1,
+                    }}
+                  >
+                    ✏️
+                  </button>
+                )}
+
+                {/* ↻ REGENERATE - ONLY FOR THE LATEST BOT REPLY */}
+                {m.from === "bot" &&
+                  i === messages.length - 1 &&
+                  messages.some(msg => msg.from === "user") && (
+                    <button
+                      type="button"
+                      onClick={regenerateReply}
+                      disabled={loading}
+                      title="Regenerate response"
+                      aria-label="Regenerate response"
+                      style={{
+                        padding: "6px",
+                        borderRadius: "50%",
+                        border: "none",
+                        background: "#666",
+                        color: "#fff",
+                        cursor: loading ? "default" : "pointer",
+                        fontSize: "1rem",
+                        minWidth: "32px",
+                        height: "32px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        opacity: loading ? 0.5 : 1,
+                      }}
+                    >
+                      ↻
+                    </button>
+                  )}
               </div>
             </div>
           ))}
@@ -450,7 +804,7 @@ export default function ChatBot({ username }) {
             borderTop: "1px solid rgba(255,255,255,0.08)",
             padding: "8px",
             gap: "8px",
-            alignItems: "center",
+            alignItems: "flex-end",
           }}
         >
         <div style={{ 
@@ -463,10 +817,12 @@ export default function ChatBot({ username }) {
           background: "rgba(5,10,25,0.9)",
         }}>
           <textarea
+            ref={inputRef}
             className="chat-input"
             value={input}
             onChange={e => setInput(e.target.value)}
-            placeholder="Type your message... or use voice input"
+            onKeyDown={handleInputKeyDown}
+            placeholder="Type your message... (Enter to send, Shift+Enter for a new line)"
             style={{
               width: "100%",
               border: "none",
@@ -477,13 +833,13 @@ export default function ChatBot({ username }) {
               lineHeight: "1.4",
               resize: "none", 
               fontFamily: "inherit",
-              height: "48px",
               minHeight: "48px",
-              maxHeight: "160px",  // 4 lines max
+              maxHeight: "160px",  // ~4 lines max, then scrolls
+              overflowY: "auto",
               scrollbarWidth: "thin",
               scrollbarColor: "#1f2937 #111827",
             }}
-            rows={inputRows}
+            rows={1}
           />
         </div>
 
