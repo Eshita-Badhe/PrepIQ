@@ -1,65 +1,92 @@
-// NewsApp.jsx
-import React, { useState } from "react";
+// NewsApp.jsx — latest domain-specific news for the user's interests.
+//
+// Real articles from the Hacker News Algolia API (keyless, CORS-enabled;
+// see newsApi.js). Selected domains are the user's preference and are
+// persisted in localStorage. No mock/invented articles: when the source
+// is unreachable the app says so instead of showing fake headlines.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  NEWS_DOMAINS,
+  NEWS_STORAGE_KEY,
+  domainById,
+  sanitizeDomainIds,
+  fetchNews,
+  filterArticles,
+  formatRelativeTime,
+} from "./newsApi.js";
 
-const CATEGORIES = ["All", "Breaches", "Mobile", "Cloud", "Best Practices"];
-
-const MOCK_NEWS = [
-  {
-    id: 1,
-    category: "Breaches",
-    title: "Major analytics provider reports data exposure impacting multiple AI platforms",
-    source: "Cyber Daily",
-    time: "2 hours ago",
-    summary:
-      "Incident involved misconfigured access to logs; investigation suggests limited customer impact but highlights the need for stricter access controls.",
-    tag: "Data Breach",
-  },
-  {
-    id: 2,
-    category: "Mobile",
-    title: "New Android banking trojan disguises itself as a productivity app",
-    source: "Mobile Threat Lab",
-    time: "4 hours ago",
-    summary:
-      "Researchers found a malware family using accessibility permissions to overlay fake login screens and intercept one-time passwords.",
-    tag: "Mobile Malware",
-  },
-  {
-    id: 3,
-    category: "Cloud",
-    title: "Misconfigured cloud storage exposes internal IT documentation",
-    source: "Cloud Security Watch",
-    time: "Today",
-    summary:
-      "An open storage bucket containing network diagrams and server runbooks was indexed by search engines before being locked down.",
-    tag: "Cloud Misconfig",
-  },
-  {
-    id: 4,
-    category: "Best Practices",
-    title: "Universities push least‑privilege policies ahead of exam season",
-    source: "Campus Cyber News",
-    time: "Yesterday",
-    summary:
-      "Academic IT teams are tightening access controls on exam systems, limiting admin rights and enforcing multi‑factor authentication.",
-    tag: "Policy",
-  },
-];
+function loadSavedDomains() {
+  try {
+    return sanitizeDomainIds(JSON.parse(localStorage.getItem(NEWS_STORAGE_KEY)));
+  } catch {
+    return sanitizeDomainIds(null);
+  }
+}
 
 export default function NewsApp() {
-  const [selectedCategory, setSelectedCategory] = useState("All");
+  const [domainIds, setDomainIds] = useState(loadSavedDomains);
+  const [articles, setArticles] = useState([]);
+  const [failedDomainIds, setFailedDomainIds] = useState([]);
+  const [status, setStatus] = useState("loading"); // loading | ready | error
+  const [errorMessage, setErrorMessage] = useState("");
   const [search, setSearch] = useState("");
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const requestRef = useRef(0);
 
-  const filteredNews = MOCK_NEWS.filter((item) => {
-    const catMatch =
-      selectedCategory === "All" || item.category === selectedCategory;
-    const term = search.trim().toLowerCase();
-    const searchMatch =
-      !term ||
-      item.title.toLowerCase().includes(term) ||
-      item.summary.toLowerCase().includes(term);
-    return catMatch && searchMatch;
-  });
+  const load = useCallback(async (ids) => {
+    const requestId = ++requestRef.current;
+    setStatus("loading");
+    setErrorMessage("");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const { articles: fresh, failedDomainIds: failed } = await fetchNews(ids, {
+        signal: controller.signal,
+      });
+      if (requestRef.current !== requestId) return; // superseded
+      setArticles(fresh);
+      setFailedDomainIds(failed);
+      setLastUpdated(new Date());
+      setStatus("ready");
+    } catch (err) {
+      if (requestRef.current !== requestId) return;
+      setArticles([]);
+      setFailedDomainIds([]);
+      setErrorMessage(
+        err?.name === "AbortError"
+          ? "News took too long to load. Check your connection and refresh."
+          : "News is unavailable right now. Check your connection and refresh."
+      );
+      setStatus("error");
+    } finally {
+      clearTimeout(timeout);
+    }
+  }, []);
+
+  useEffect(() => {
+    load(domainIds);
+  }, [domainIds, load]);
+
+  const toggleDomain = (id) => {
+    setDomainIds((prev) => {
+      const next = prev.includes(id)
+        ? prev.filter((d) => d !== id)
+        : [...prev, id];
+      if (next.length === 0) return prev; // keep at least one domain
+      const sanitized = sanitizeDomainIds(next);
+      try {
+        localStorage.setItem(NEWS_STORAGE_KEY, JSON.stringify(sanitized));
+      } catch {
+        /* preference just won't persist */
+      }
+      return sanitized;
+    });
+  };
+
+  const visible = useMemo(
+    () => filterArticles(articles, search),
+    [articles, search]
+  );
 
   return (
     <div
@@ -78,7 +105,7 @@ export default function NewsApp() {
         overflow: "hidden",
       }}
     >
-      {/* Left: filters and sources */}
+      {/* Left: interests + search */}
       <div
         style={{
           width: 260,
@@ -91,21 +118,15 @@ export default function NewsApp() {
           gap: 10,
         }}
       >
-        <div
-          style={{
-            fontSize: "0.95rem",
-            fontWeight: 700,
-            color: "#111827",
-          }}
-        >
-          Cyber Security News
+        <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "#111827" }}>
+          News for your interests
         </div>
 
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search headlines..."
+          placeholder="Search loaded headlines..."
           style={{
             padding: "7px 10px",
             borderRadius: 9999,
@@ -125,22 +146,17 @@ export default function NewsApp() {
             letterSpacing: "0.08em",
           }}
         >
-          Categories
+          Domains (pick any)
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 6,
-          }}
-        >
-          {CATEGORIES.map((cat) => {
-            const active = selectedCategory === cat;
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {NEWS_DOMAINS.map((domain) => {
+            const active = domainIds.includes(domain.id);
             return (
               <button
-                key={cat}
-                onClick={() => setSelectedCategory(cat)}
+                key={domain.id}
+                onClick={() => toggleDomain(domain.id)}
+                aria-pressed={active}
                 style={{
                   padding: "4px 8px",
                   borderRadius: 9999,
@@ -148,25 +164,41 @@ export default function NewsApp() {
                     ? "1px solid #3b82f6"
                     : "1px solid rgba(148,163,184,0.7)",
                   background: active ? "#eff6ff" : "#ffffff",
+                  color: active ? "#1d4ed8" : "#111827",
+                  fontWeight: active ? 600 : 400,
                   fontSize: "0.75rem",
                   cursor: "pointer",
                 }}
               >
-                {cat}
+                {domain.label}
               </button>
             );
           })}
         </div>
 
-        <div
+        <button
+          onClick={() => load(domainIds)}
+          disabled={status === "loading"}
           style={{
-            marginTop: 4,
-            fontSize: "0.75rem",
-            color: "#9ca3af",
+            padding: "6px 10px",
+            borderRadius: 9999,
+            border: "1px solid rgba(148,163,184,0.7)",
+            background: "#ffffff",
+            fontSize: "0.8rem",
+            cursor: status === "loading" ? "wait" : "pointer",
           }}
         >
-          Prototype: all articles are predefined mock items focused on exam‑relevant
-          cyber security stories.
+          {status === "loading" ? "Loading..." : "Refresh"}
+        </button>
+
+        <div style={{ marginTop: 4, fontSize: "0.75rem", color: "#9ca3af" }}>
+          Latest real stories via Hacker News, newest first. Your domain
+          picks are saved on this device.
+          {lastUpdated &&
+            ` Updated ${lastUpdated.toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}.`}
         </div>
       </div>
 
@@ -177,9 +209,9 @@ export default function NewsApp() {
           background: "#ffffff",
           display: "flex",
           flexDirection: "column",
+          minWidth: 0,
         }}
       >
-        {/* Header bar */}
         <div
           style={{
             padding: "10px 14px",
@@ -189,30 +221,15 @@ export default function NewsApp() {
             gap: 8,
           }}
         >
-          <div
-            style={{
-              fontWeight: 600,
-              color: "#111827",
-            }}
-          >
-            Today’s Highlights
+          <div style={{ fontWeight: 600, color: "#111827" }}>
+            Latest in{" "}
+            {domainIds.map((id) => domainById(id)?.label).filter(Boolean).join(", ")}
           </div>
-          <div
-            style={{
-              marginLeft: "auto",
-              fontSize: "0.8rem",
-              color: "#6b7280",
-            }}
-          >
-            {selectedCategory === "All"
-              ? "All categories"
-              : `Filtered by: ${selectedCategory}`}
-            {" · "}
-            {filteredNews.length} stories
+          <div style={{ marginLeft: "auto", fontSize: "0.8rem", color: "#6b7280" }}>
+            {status === "ready" && `${visible.length} stories`}
           </div>
         </div>
 
-        {/* Feed list */}
         <div
           style={{
             flex: 1,
@@ -221,88 +238,128 @@ export default function NewsApp() {
             display: "flex",
             flexDirection: "column",
             gap: 10,
-            background:
-              "radial-gradient(circle at top,#f9fafb 0,#ffffff 45%)",
+            background: "radial-gradient(circle at top,#f9fafb 0,#ffffff 45%)",
           }}
         >
-          {filteredNews.map((item) => (
-            <article
-              key={item.id}
-              style={{
-                padding: "10px 12px",
-                borderRadius: 14,
-                border: "1px solid rgba(148,163,184,0.7)",
-                background: "#ffffff",
-                boxShadow: "0 8px 18px rgba(15,23,42,0.06)",
-              }}
-            >
-              <div
+          {status === "loading" && (
+            <div style={{ fontSize: "0.9rem", color: "#6b7280" }}>
+              Loading the latest stories...
+            </div>
+          )}
+
+          {status === "error" && (
+            <div style={{ fontSize: "0.9rem", color: "#b91c1c" }}>
+              {errorMessage}
+            </div>
+          )}
+
+          {status === "ready" && failedDomainIds.length > 0 && (
+            <div style={{ fontSize: "0.8rem", color: "#b45309" }}>
+              Couldn't load{" "}
+              {failedDomainIds
+                .map((id) => domainById(id)?.label)
+                .filter(Boolean)
+                .join(", ")}{" "}
+              right now — showing the rest.
+            </div>
+          )}
+
+          {status === "ready" &&
+            visible.map((item) => (
+              <article
+                key={item.id}
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  marginBottom: 4,
-                  fontSize: "0.75rem",
+                  padding: "10px 12px",
+                  borderRadius: 14,
+                  border: "1px solid rgba(148,163,184,0.7)",
+                  background: "#ffffff",
+                  boxShadow: "0 8px 18px rgba(15,23,42,0.06)",
                 }}
               >
-                <span
+                <div
                   style={{
-                    padding: "3px 8px",
-                    borderRadius: 9999,
-                    background: "#eff6ff",
-                    color: "#1d4ed8",
-                    fontWeight: 600,
+                    display: "flex",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 6,
+                    marginBottom: 4,
+                    fontSize: "0.75rem",
                   }}
                 >
-                  {item.tag}
-                </span>
-                <span style={{ color: "#6b7280" }}>
-                  {item.source} · {item.time}
-                </span>
-              </div>
+                  {item.domains.map((id) => (
+                    <span
+                      key={id}
+                      style={{
+                        padding: "3px 8px",
+                        borderRadius: 9999,
+                        background: "#eff6ff",
+                        color: "#1d4ed8",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {domainById(id)?.label || id}
+                    </span>
+                  ))}
+                  <span style={{ color: "#6b7280" }}>
+                    {item.source}
+                    {item.author && ` · by ${item.author}`}
+                    {item.createdAt && ` · ${formatRelativeTime(item.createdAt)}`}
+                    {` · ${item.points} points · ${item.numComments} comments`}
+                  </span>
+                </div>
 
-              <h3
-                style={{
-                  margin: "2px 0 4px",
-                  fontSize: "0.98rem",
-                  fontWeight: 700,
-                  color: "#111827",
-                }}
-              >
-                {item.title}
-              </h3>
+                <h3
+                  style={{
+                    margin: "2px 0 4px",
+                    fontSize: "0.98rem",
+                    fontWeight: 700,
+                    color: "#111827",
+                  }}
+                >
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "inherit", textDecoration: "none" }}
+                  >
+                    {item.title}
+                  </a>
+                </h3>
 
-              <p
-                style={{
-                  margin: 0,
-                  fontSize: "0.85rem",
-                  color: "#4b5563",
-                }}
-              >
-                {item.summary}
-              </p>
+                {item.snippet && (
+                  <p style={{ margin: 0, fontSize: "0.85rem", color: "#4b5563" }}>
+                    {item.snippet}
+                  </p>
+                )}
 
-              <div
-                style={{
-                  marginTop: 6,
-                  fontSize: "0.75rem",
-                  color: "#3b82f6",
-                  cursor: "pointer",
-                }}
-              >
-                Read more (prototype)
-              </div>
-            </article>
-          ))}
+                <div style={{ marginTop: 6, fontSize: "0.75rem", display: "flex", gap: 12 }}>
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "#3b82f6" }}
+                  >
+                    Read article
+                  </a>
+                  {item.discussionUrl && item.discussionUrl !== item.url && (
+                    <a
+                      href={item.discussionUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: "#6b7280" }}
+                    >
+                      Discussion
+                    </a>
+                  )}
+                </div>
+              </article>
+            ))}
 
-          {filteredNews.length === 0 && (
-            <div
-              style={{
-                fontSize: "0.9rem",
-                color: "#6b7280",
-              }}
-            >
-              No stories match your search/filter in this prototype.
+          {status === "ready" && visible.length === 0 && (
+            <div style={{ fontSize: "0.9rem", color: "#6b7280" }}>
+              {search.trim()
+                ? "No loaded stories match your search. Try another word or refresh."
+                : "No stories found for the selected domains right now. Try Refresh."}
             </div>
           )}
         </div>
