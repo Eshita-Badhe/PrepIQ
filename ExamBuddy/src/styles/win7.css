@@ -681,3 +681,68 @@ body,
 .upload-status.err {
   color: #b00020;
 }
+
+/* ===== Dark theme (Settings app / taskbar toggle) =====
+   .win7-viewport.dark is set from the shared settings store; the taskbar
+   already had a .dark variant, these rules cover windows and Start menu
+   so the theme applies consistently across the desktop. */
+.win7-viewport.dark .window {
+  background: rgba(17, 24, 39, 0.98);
+  color: #e5e7eb;
+}
+
+.win7-viewport.dark .window-header {
+  background: linear-gradient(#1f2937, #111827);
+  color: #f3f4f6;
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+.win7-viewport.dark .window-content {
+  color: #e5e7eb;
+}
+
+.win7-viewport.dark .start-menu {
+  background: linear-gradient(180deg, #1f2937, #111827);
+}
+
+.win7-viewport.dark .start-left {
+  background: linear-gradient(180deg, #1f2937, #111827);
+  color: #f3f4f6;
+}
+
+.win7-viewport.dark .start-left-header-date {
+  color: #9ca3af;
+}
+
+.win7-viewport.dark .program-tile {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f4f6;
+}
+
+.win7-viewport.dark .program-tile:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.win7-viewport.dark .recent-item {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f4f6;
+}
+
+.win7-viewport.dark .recent-item:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.win7-viewport.dark .programs-empty {
+  color: #9ca3af;
+}
+
+.win7-viewport.dark .start-search input {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #f3f4f6;
+}
+
+.win7-viewport.dark .calendar-month {
+  background: #1f2937;
+  color: #f3f4f6;
+}
