@@ -254,6 +254,23 @@ export default function Win7Desktop() {
   return () => window.removeEventListener("openChatbot", handleOpenChatbot);
 }, [openWindow]);
 
+  // ChatBot's VoiceBot button redirects here, same pattern as openChatbot.
+  useEffect(() => {
+    const handleOpenVoiceBot = (e) => {
+      const username = e?.detail?.username || "User";
+
+      openWindow({
+        id: `voicebot-${Date.now()}`,
+        name: "VoiceBot",
+        title: "🎙️ VoiceBot",
+        content: () => <VoiceBotApp username={username} />,
+      });
+    };
+
+    window.addEventListener("openVoiceBot", handleOpenVoiceBot);
+    return () => window.removeEventListener("openVoiceBot", handleOpenVoiceBot);
+  }, [openWindow]);
+
 
   // clock
   useEffect(() => {
