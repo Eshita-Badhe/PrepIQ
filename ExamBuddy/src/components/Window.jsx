@@ -110,7 +110,10 @@ export const Win = forwardRef(function Win(
     top: win.y ?? 0,
     width: win.w || DEFAULT_W,
     height: win.h || DEFAULT_H,
-    zIndex: focused ? 1000 : 200 + (win.id % 20),
+    // Windows stack in focus order (App passes zIndex from its z-stack)
+    // and always stay below the taskbar (800), Start menu (900),
+    // calendar (910) and notification panel (950).
+    zIndex: win.zIndex ?? (focused ? 300 : 200 + (win.id % 20)),
     display: win.state === "minimized" ? "none" : "flex",
     flexDirection: "column",
   };

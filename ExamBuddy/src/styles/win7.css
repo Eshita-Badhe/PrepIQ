@@ -183,6 +183,15 @@ body,
   display: flex;
   gap: 8px;
   align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.taskbar-buttons::-webkit-scrollbar {
+  display: none;
 }
 
 .taskbar-button {
@@ -193,8 +202,12 @@ body,
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.07);
   cursor: pointer;
-  min-width: 86px;
+  flex: 0 1 160px;
+  min-width: 48px;
+  max-width: 160px;
   color: #fff;
+  font: inherit;
+  text-align: left;
   transition: background 0.2s;
 }
 
@@ -680,4 +693,332 @@ body,
 
 .upload-status.err {
   color: #b00020;
+}
+
+/* ===== Dark theme (Settings app / taskbar toggle) =====
+   .win7-viewport.dark is set from the shared settings store; the taskbar
+   already had a .dark variant, these rules cover windows and Start menu
+   so the theme applies consistently across the desktop. */
+.win7-viewport.dark .window {
+  background: rgba(17, 24, 39, 0.98);
+  color: #e5e7eb;
+}
+
+.win7-viewport.dark .window-header {
+  background: linear-gradient(#1f2937, #111827);
+  color: #f3f4f6;
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+.win7-viewport.dark .window-content {
+  color: #e5e7eb;
+}
+
+.win7-viewport.dark .start-menu {
+  background: linear-gradient(180deg, #1f2937, #111827);
+}
+
+.win7-viewport.dark .start-left {
+  background: linear-gradient(180deg, #1f2937, #111827);
+  color: #f3f4f6;
+}
+
+.win7-viewport.dark .start-left-header-date {
+  color: #9ca3af;
+}
+
+.win7-viewport.dark .program-tile {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f4f6;
+}
+
+.win7-viewport.dark .program-tile:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.win7-viewport.dark .recent-item {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f4f6;
+}
+
+.win7-viewport.dark .recent-item:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.win7-viewport.dark .programs-empty {
+  color: #9ca3af;
+}
+
+.win7-viewport.dark .start-search input {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #f3f4f6;
+}
+
+.win7-viewport.dark .calendar-month {
+  background: #1f2937;
+  color: #f3f4f6;
+}
+
+/* ===== Desktop UI: taskbar, Start menu, notifications, wallpaper =====
+   Stacking order: wallpaper/icons < windows (200+, focus order) <
+   taskbar (800) < Start overlay (900) < calendar (910) <
+   notification panel (950) < screensaver (1200). App blocks therefore
+   always stay above open application windows. */
+
+/* Motivational quote over the default wallpaper (hidden for custom bg) */
+.wallpaper-quote {
+  position: absolute;
+  right: 28px;
+  bottom: calc(var(--taskbar-height) + 24px);
+  max-width: 420px;
+  text-align: right;
+  color: #fff;
+  font-size: 22px;
+  font-style: italic;
+  line-height: 1.4;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Desktop icon labels stay readable on any wallpaper */
+.icon .title {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+/* Taskbar layout: left side shrinks, tray/clock never get pushed out */
+.taskbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.taskbar-right {
+  flex: 0 0 auto;
+}
+
+.start-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  background: none;
+  border: none;
+  padding: 0 8px 0 0;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.start-button .start-orb {
+  width: 40px;
+  height: 40px;
+}
+
+.start-button:hover .start-orb {
+  transform: translateY(-2px);
+}
+
+.taskbar-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+
+.taskbar-icon img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.taskbar-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskbar-button.minimized {
+  opacity: 0.65;
+}
+
+.taskbar-clock {
+  cursor: pointer;
+  padding: 6px 10px;
+  border-radius: 6px;
+  flex: 0 0 auto;
+}
+
+/* Notification bell + badge */
+.notification-btn {
+  position: relative;
+}
+
+.notification-badge {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Notification panel: above windows, below screensaver */
+.notification-panel {
+  position: fixed;
+  right: 12px;
+  bottom: calc(var(--taskbar-height) + 8px);
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(420px, calc(100vh - var(--taskbar-height) - 24px));
+  overflow-y: auto;
+  z-index: 950;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, #fdfdfd, #e7edf7);
+  color: #111827;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  padding: 12px;
+}
+
+.notification-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.notification-head button {
+  font: inherit;
+  font-size: 12px;
+  border: none;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.notification-empty {
+  margin: 4px 0;
+  font-size: 13px;
+  color: #4b5563;
+  line-height: 1.45;
+}
+
+.notification-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.notification-item {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  background: rgba(255, 255, 255, 0.75);
+  color: inherit;
+  cursor: pointer;
+}
+
+.notification-item:hover {
+  background: #e6eefb;
+}
+
+.notification-title {
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.notification-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #dc2626;
+  flex: 0 0 auto;
+}
+
+.notification-body {
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+.win7-viewport.dark .notification-panel {
+  background: linear-gradient(180deg, #1f2937, #111827);
+  color: #f3f4f6;
+}
+
+.win7-viewport.dark .notification-empty {
+  color: #9ca3af;
+}
+
+.win7-viewport.dark .notification-item {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.win7-viewport.dark .notification-item:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* Start menu: real app icon images + Start icon in the header */
+.program-icon img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.start-left-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.start-header-icon {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+/* Start menu fits small screens instead of overflowing */
+.start-menu {
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - var(--taskbar-height) - 16px);
 }
