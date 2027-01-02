@@ -395,6 +395,55 @@
   box-shadow: none;
 }
 
+.feedback-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(127, 29, 29, 0.25);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.feedback-confirm p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #fecaca;
+}
+
+.feedback-confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.feedback-history .feedback-cancel-btn {
+  background: rgba(148, 163, 184, 0.25);
+  color: #e5e7eb;
+}
+
+.feedback-history .feedback-cancel-btn:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.4);
+  box-shadow: none;
+}
+
+.feedback-history .feedback-confirm-btn {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  color: #fff;
+}
+
+.feedback-history .feedback-confirm-btn:hover:not(:disabled) {
+  box-shadow: 0 8px 20px rgba(239, 68, 68, 0.4);
+}
+
+.feedback-app p.feedback-empty {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #94a3b8;
+}
+
 /* voice-bot.css */
 
 
