@@ -7,6 +7,7 @@ import ProfileApp from "./apps/ProfileApp";
 import UploadDocs from "./apps/Upload";
 import ChatBot from "./apps/ChatBot";
 import { Explorer } from "./apps/ExplorerApp";
+import RecycleBinApp from "./apps/RecycleBinApp";
 import FileViewerApp from "./apps/FileViewerApp";
 import "./styles/win7.css";
 import wallpaperImg from "./assets/wallpaper.jpg";
@@ -68,6 +69,7 @@ const desktopIcons = [
 const appRegistry = {
   Profile: ProfileApp,
   Explorer: Explorer,
+  RecycleBin: RecycleBinApp,
   ChatBot: ChatBot,
   UploadDocs: UploadDocs,
   GenerateNotes: GenerateNotes,
