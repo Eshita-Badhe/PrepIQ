@@ -39,6 +39,7 @@ export default function FeedbackApp() {
   const [text, setText] = useState("");
   const [status, setStatus] = useState("");
   const [entries, setEntries] = useState(loadFeedback);
+  const [confirmingClear, setConfirmingClear] = useState(false);
 
   useEffect(() => {
     if (!status) return undefined;
@@ -67,15 +68,18 @@ export default function FeedbackApp() {
     const next = entries.filter((entry) => entry.createdAt !== createdAt);
     setEntries(next);
     saveFeedback(next);
+    if (next.length === 0) setConfirmingClear(false);
   };
 
   const handleClearAll = () => {
     setEntries([]);
+    setConfirmingClear(false);
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
       // Storage unavailable — the list is already cleared on screen.
     }
+    setStatus("All feedback entries cleared.");
   };
 
   return (
@@ -99,35 +103,75 @@ export default function FeedbackApp() {
         </div>
       </form>
       {status && <p role="status">{status}</p>}
-      {entries.length > 0 && (
-        <div className="feedback-history">
-          <div className="feedback-history-head">
-            <span>Your previous feedback</span>
-            <button type="button" onClick={handleClearAll}>
-              Clear all
-            </button>
-          </div>
-          <ul>
-            {entries.map((entry) => (
-              <li key={entry.createdAt}>
-                <div>
-                  <p>{entry.text}</p>
-                  <span>
-                    {new Date(entry.createdAt).toLocaleString()}
-                  </span>
-                </div>
+      <div className="feedback-history">
+        {entries.length > 0 ? (
+          <>
+            <div className="feedback-history-head">
+              <span>Your previous feedback</span>
+              {!confirmingClear && (
                 <button
                   type="button"
-                  onClick={() => handleDelete(entry.createdAt)}
-                  aria-label="Delete this feedback"
+                  onClick={() => setConfirmingClear(true)}
                 >
-                  Delete
+                  Clear all
                 </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+              )}
+            </div>
+            {confirmingClear && (
+              <div
+                className="feedback-confirm"
+                role="alertdialog"
+                aria-label="Confirm clearing all feedback"
+              >
+                <p>
+                  Clear all {entries.length}{" "}
+                  {entries.length === 1 ? "saved entry" : "saved entries"}? This
+                  cannot be undone.
+                </p>
+                <div className="feedback-confirm-actions">
+                  <button
+                    type="button"
+                    className="feedback-cancel-btn"
+                    onClick={() => setConfirmingClear(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="feedback-confirm-btn"
+                    onClick={handleClearAll}
+                  >
+                    Confirm clear
+                  </button>
+                </div>
+              </div>
+            )}
+            <ul>
+              {entries.map((entry) => (
+                <li key={entry.createdAt}>
+                  <div>
+                    <p>{entry.text}</p>
+                    <span>
+                      {new Date(entry.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(entry.createdAt)}
+                    aria-label="Delete this feedback"
+                  >
+                    Delete
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="feedback-empty">
+            No saved feedback yet. Share your thoughts above.
+          </p>
+        )}
+      </div>
     </div>
   );
 }
