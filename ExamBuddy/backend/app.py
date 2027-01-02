@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 
 from rag_local import embed_local, search_faiss, ingest_single_file
 from otp_utils import is_otp_expired, otp_matches
+from planner_utils import generate_dummy_plan
 from langchain_groq import ChatGroq
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
@@ -1917,7 +1918,6 @@ def voicebot_message():
 # planner_routes.py
 from flask import Blueprint, request, jsonify
 from flask_login import login_required, current_user
-from datetime import date, timedelta
 
 planner_bp = Blueprint("planner", __name__, url_prefix="/api/planner")
 
@@ -1929,7 +1929,7 @@ def get_preferences():
         "hoursPerDay": 2,
         "focusAreas": ["DSA", "OS"]
     }
-    plan = _generate_dummy_plan(preferences)
+    plan = generate_dummy_plan(preferences)
     return jsonify({"preferences": preferences, "plan": plan})
 
 @planner_bp.route("/generate", methods=["POST"])
@@ -1937,7 +1937,7 @@ def get_preferences():
 def generate_plan():
     data = request.get_json() or {}
     preferences = data.get("preferences", {})
-    plan = _generate_dummy_plan(preferences)
+    plan = generate_dummy_plan(preferences)
     return jsonify({"plan": plan})
 
 @planner_bp.route("/save", methods=["POST"])
@@ -1948,20 +1948,6 @@ def save_plan():
     # Persist plan and sync with calendar
     # db.session.add(...); db.session.commit()
     return jsonify({"success": True})
-
-def _generate_dummy_plan(preferences):
-    start = date.today()
-    focus = preferences.get("focusAreas", ["General"])
-    hours = preferences.get("hoursPerDay", 2)
-    days = []
-    for i in range(7):
-        d = start + timedelta(days=i)
-        topic = focus[i % len(focus)]
-        days.append({
-            "date": d.isoformat(),
-            "tasks": [f"Study {topic} for {hours} hours"]
-        })
-    return {"days": days}
 
 #----------------News App -----------------
 # news_routes.py
