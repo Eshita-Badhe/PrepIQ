@@ -73,6 +73,17 @@ class TestGenerateDummyPlan(unittest.TestCase):
         only_focus = generate_dummy_plan({"focusAreas": ["OS"]}, start=START)
         self.assertEqual(tasks_of(only_focus)[0], ["Study OS for 2 hours"])
 
+    def test_no_focus_areas_uses_general(self):
+        for areas in ([], None):
+            with self.subTest(focusAreas=areas):
+                plan = generate_dummy_plan({"focusAreas": areas, "hoursPerDay": 3}, start=START)
+                self.assertEqual(tasks_of(plan), [["Study General for 3 hours"]] * 7)
+
+    def test_null_preferences_give_the_default_plan(self):
+        self.assertEqual(
+            generate_dummy_plan(None, start=START), generate_dummy_plan({}, start=START)
+        )
+
     def test_same_input_gives_the_same_plan_and_is_not_changed(self):
         preferences = {"focusAreas": ["DSA", "OS"], "hoursPerDay": 2}
         first = generate_dummy_plan(preferences, start=START)
