@@ -16,6 +16,9 @@ export function Explorer({ openWindow }) {
   const [loadingFolders, setLoadingFolders] = useState(false);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [error, setError] = useState("");
+  const [confirmingDelete, setConfirmingDelete] = useState(null);
+  const [deletingPath, setDeletingPath] = useState(null);
+  const [status, setStatus] = useState("");
 
   // Load folders whenever root changes
   useEffect(() => {
@@ -28,6 +31,8 @@ export function Explorer({ openWindow }) {
     setFolders([]);
     setFiles([]);
     setSelectedFolder(null);
+    setConfirmingDelete(null);
+    setStatus("");
 
     try {
       const params = new URLSearchParams({ root_type: rootType });
@@ -49,6 +54,8 @@ export function Explorer({ openWindow }) {
     setSelectedFolder(folder);
     setFiles([]);
     setError("");
+    setConfirmingDelete(null);
+    setStatus("");
     setLoadingFiles(true);
 
     try {
@@ -77,6 +84,35 @@ export function Explorer({ openWindow }) {
         <FileViewerApp fullPath={file.full_path} fileName={file.name} />
       ),
     });
+  }
+
+  async function deleteFile(file) {
+    setDeletingPath(file.full_path);
+    setError("");
+    setStatus("");
+    try {
+      const res = await fetch("http://localhost:5000/api/files/delete", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: file.full_path }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setError(data.msg || "Failed to delete file");
+      } else {
+        setFiles((prev) => prev.filter((f) => f.full_path !== file.full_path));
+        setStatus(
+          `Moved "${file.name}" to the Recycle Bin. ` +
+            `It is kept for ${data.retention_days || 30} days before permanent deletion.`
+        );
+      }
+    } catch (e) {
+      setError("Network error: " + e.message);
+    } finally {
+      setDeletingPath(null);
+      setConfirmingDelete(null);
+    }
   }
 
   return (
@@ -163,15 +199,75 @@ export function Explorer({ openWindow }) {
           <div style={{ color: "#666" }}>No files in this folder.</div>
         )}
 
+        {status && (
+          <div style={{ color: "#2e7d32", marginBottom: 4 }}>{status}</div>
+        )}
+
         {selectedFolder && files.length > 0 && (
-          <ul style={{ listStyle: "none", padding: 0 }}>
+          <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
             {files.map((f) => (
-              <li
-                key={f.full_path}
-                style={{ marginBottom: 4, cursor: "pointer" }}
-                onDoubleClick={() => openFile(f)}
-              >
-                📄 {f.name}
+              <li key={f.full_path} style={{ marginBottom: 4 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    cursor: "pointer",
+                  }}
+                  onDoubleClick={() => openFile(f)}
+                  title="Double-click to open"
+                >
+                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    📄 {f.name}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={deletingPath === f.full_path}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setStatus("");
+                      setConfirmingDelete(f.full_path);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    title={`Delete ${f.name}`}
+                    style={{ cursor: "pointer", fontSize: 12 }}
+                  >
+                    🗑 Delete
+                  </button>
+                </div>
+                {confirmingDelete === f.full_path && (
+                  <div
+                    style={{
+                      marginTop: 4,
+                      padding: "6px 8px",
+                      background: "rgba(220,80,50,0.10)",
+                      borderRadius: 4,
+                    }}
+                  >
+                    Move "{f.name}" to the Recycle Bin? You can restore it
+                    from there before it is permanently deleted.
+                    <div style={{ marginTop: 4, display: "flex", gap: 6 }}>
+                      <button
+                        type="button"
+                        disabled={deletingPath === f.full_path}
+                        onClick={() => deleteFile(f)}
+                        style={{ cursor: "pointer", fontSize: 12 }}
+                      >
+                        {deletingPath === f.full_path
+                          ? "Deleting..."
+                          : "Yes, delete"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingPath === f.full_path}
+                        onClick={() => setConfirmingDelete(null)}
+                        style={{ cursor: "pointer", fontSize: 12 }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
