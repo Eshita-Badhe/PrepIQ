@@ -484,6 +484,12 @@ body,
   font-size: 14px;
 }
 
+.calendar-close-btn:focus-visible {
+  outline: 2px solid #2f6ab8;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* Profile App Specifics */
 .profile-dashboard {
   display: flex;

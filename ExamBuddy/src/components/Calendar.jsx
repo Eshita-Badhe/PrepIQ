@@ -51,10 +51,41 @@ export function renderYearCalendar(year = new Date().getFullYear()) {
 export function DraggableCalendar({ children, onClose }) {
   const dragging = useRef(false);
   const rel = useRef({ x: 0, y: 0 });
+  const closeBtnRef = useRef(null);
+  const previousFocusRef = useRef(null);
+  const onCloseRef = useRef(onClose);
   const [pos, setPos] = useState({
     x: window.innerWidth - 740,
     y: window.innerHeight - 480 - 60,
   });
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    closeBtnRef.current?.focus();
+
+    function onKeyDown(e) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current?.();
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (previousFocusRef.current?.isConnected) {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     function onMove(e) {
@@ -77,6 +108,7 @@ export function DraggableCalendar({ children, onClose }) {
   }, []);
 
   function headerDown(e) {
+    if (e.target.closest("button")) return;
     e.stopPropagation();
     dragging.current = true;
     rel.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
@@ -98,6 +130,9 @@ export function DraggableCalendar({ children, onClose }) {
 
   return (
     <div
+      role="dialog"
+      aria-modal="false"
+      aria-label="Calendar"
       style={{
         position: "fixed",
         left: pos.x,
@@ -130,6 +165,9 @@ export function DraggableCalendar({ children, onClose }) {
           <div style={{ fontWeight: 600 }}>Calendar</div>
           <div>
             <button
+              ref={closeBtnRef}
+              type="button"
+              className="calendar-close-btn"
               onClick={onClose}
               style={{
                 border: "none",
