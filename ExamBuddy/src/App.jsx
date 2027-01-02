@@ -416,8 +416,21 @@ const allPrograms = [
       {/* Desktop Icons */}
       <div className="desktop-icons">
         {desktopIcons.map((item) => (
-          <div key={item.id} className="icon" onDoubleClick={() => openAppByName(item.app)}>
-            <img src={item.icon} alt={item.title} className="thumb" />
+          <div
+            key={item.id}
+            className="icon"
+            role="button"
+            tabIndex={0}
+            aria-label={`Open ${item.title}`}
+            onDoubleClick={() => openAppByName(item.app)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                openAppByName(item.app);
+              }
+            }}
+          >
+            <img src={item.icon} alt="" className="thumb" />
             <div className="title">{item.title}</div>
           </div>
         ))}
@@ -477,14 +490,16 @@ const allPrograms = [
 
               <div className="programs" aria-label="Pinned programs">
                 {filteredPrograms.map((p) => (
-                  <div
+                  <button
                     key={p.name}
+                    type="button"
                     className="program-tile"
+                    aria-label={`Open ${p.label || p.name}`}
                     onClick={() => openAppByName(p.name)}
                   >
-                    <div className="program-icon">{p.icon}</div>
-                    <div style={{ fontSize: 13 }}>{p.name}</div>
-                  </div>
+                    <span className="program-icon" aria-hidden="true">{p.icon}</span>
+                    <span style={{ fontSize: 13 }}>{p.name}</span>
+                  </button>
                 ))}
                 {filteredPrograms.length === 0 && (
                   <div className="programs-empty">
