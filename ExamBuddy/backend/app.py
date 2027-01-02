@@ -1962,32 +1962,40 @@ def get_news():
     return jsonify({"articles": articles})
 
 #-------------- Browser App----------------
-# browser_routes.py
+# Resource search + SSRF-safe scraping live in browser_sources.py
+# (stdlib only). The old stub fetched arbitrary user URLs with
+# requests.get (SSRF) and this blueprint was never registered.
 from flask import Blueprint, request, jsonify
-import requests
-from bs4 import BeautifulSoup
+from browser_sources import (
+    BrowserSourceError,
+    scrape_url,
+    search_resources,
+)
 
 browser_bp = Blueprint("browser", __name__, url_prefix="/api/browser")
 
 @browser_bp.route("/search", methods=["GET"])
-def search():
+def browser_search():
     q = request.args.get("q", "")
-    # Plug in real search API; dummy data here
-    results = [
-        {"title": f"Result for {q}", "url": "https://example.com"},
-    ]
+    try:
+        results = search_resources(q)
+    except BrowserSourceError as exc:
+        return jsonify({"error": str(exc)}), exc.status
     return jsonify({"results": results})
 
 @browser_bp.route("/scrape", methods=["POST"])
-def scrape():
-    data = request.get_json() or {}
+def browser_scrape():
+    data = request.get_json(silent=True) or {}
     url = data.get("url")
     if not url:
         return jsonify({"error": "url required"}), 400
-    resp = requests.get(url, timeout=5)
-    soup = BeautifulSoup(resp.text, "html.parser")
-    text = soup.get_text(separator="\n")[:4000]
-    return jsonify({"text": text})
+    try:
+        page = scrape_url(url)
+    except BrowserSourceError as exc:
+        return jsonify({"error": str(exc)}), exc.status
+    return jsonify(page)
+
+app.register_blueprint(browser_bp)
 
 #--------------------Note Pad -----------------
 # notepad_routes.py

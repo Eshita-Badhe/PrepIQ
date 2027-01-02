@@ -1,5 +1,5 @@
 // src/apps/GenerateNotes.jsx
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 
@@ -234,6 +234,29 @@ export default function GenerateNotes({ username }) {
   const [loading, setLoading] = useState(false);
 
   const previewRef = useRef(null); // for PDF capture
+
+  // Resource handed over from the Browser app (see BrowserApp.jsx):
+  // load it once as the topic + source material, then clear the key.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("prepiq:browser-resource");
+      if (!raw) return;
+      localStorage.removeItem("prepiq:browser-resource");
+      const saved = JSON.parse(raw);
+      if (saved?.title) setTopic(saved.title);
+      if (saved?.text) {
+        setCustomPrompt(
+          `Use this source material (${saved.url || "web resource"}):\n\n${saved.text}`
+        );
+      }
+      if (saved?.title || saved?.text) {
+        setStatusType("ok");
+        setStatus("Resource loaded from Browser — review, then Generate.");
+      }
+    } catch {
+      /* ignore malformed handoff */
+    }
+  }, []);
 
   const handleGenerate = async (e) => {
     e.preventDefault();
