@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 
 from rag_local import embed_local, search_faiss, ingest_single_file
 from otp_utils import is_otp_expired, otp_matches
+from username_utils import normalize_username
 from langchain_groq import ChatGroq
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
@@ -133,12 +134,6 @@ def load_user(user_id):
     if data:
         return User(data["id"], data["username"], data.get("direct_login", False))
     return None
-
-def normalize_username(raw):
-    if not raw:
-        return None
-    return raw.strip().replace(" ", "_")
-
 
 def ensure_profile_row(user_id, username=None):
     """Insert the user's profiles row if it is missing.
