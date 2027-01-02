@@ -17,6 +17,7 @@ from supabase import create_client, Client
 from dotenv import load_dotenv
 
 from rag_local import embed_local, search_faiss, ingest_single_file
+from otp_utils import is_otp_expired, otp_matches
 from langchain_groq import ChatGroq
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
@@ -193,9 +194,9 @@ def api_verify_otp():
     user_otp = data.get('otp')
     stored_otp = session.get('otp')
     stored_time = session.get('otp_time')
-    if not stored_otp or not stored_time or time.time() - stored_time > 300:
+    if is_otp_expired(stored_otp, stored_time):
         return jsonify({"success": False, "msg": "OTP expired"})
-    if user_otp == stored_otp:
+    if otp_matches(user_otp, stored_otp):
         session.pop('otp', None)
         return jsonify({"success": True, "msg": "OTP verified"})
     return jsonify({"success": False, "msg": "OTP does not match"})
