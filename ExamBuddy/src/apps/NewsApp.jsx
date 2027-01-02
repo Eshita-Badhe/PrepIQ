@@ -50,6 +50,13 @@ export default function NewsApp() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [search, setSearch] = useState("");
 
+  const hasActiveFilters = selectedCategory !== "All" || search.length > 0;
+
+  const handleResetFilters = () => {
+    setSelectedCategory("All");
+    setSearch("");
+  };
+
   const filteredNews = MOCK_NEWS.filter((item) => {
     const catMatch =
       selectedCategory === "All" || item.category === selectedCategory;
@@ -106,13 +113,13 @@ export default function NewsApp() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search headlines..."
+          aria-label="Search headlines"
           style={{
             padding: "7px 10px",
             borderRadius: 9999,
             border: "1px solid rgba(148,163,184,0.8)",
             background: "#ffffff",
             fontSize: "0.85rem",
-            outline: "none",
           }}
         />
 
@@ -140,6 +147,8 @@ export default function NewsApp() {
             return (
               <button
                 key={cat}
+                type="button"
+                aria-pressed={active}
                 onClick={() => setSelectedCategory(cat)}
                 style={{
                   padding: "4px 8px",
@@ -157,6 +166,29 @@ export default function NewsApp() {
             );
           })}
         </div>
+
+        <button
+          type="button"
+          onClick={handleResetFilters}
+          disabled={!hasActiveFilters}
+          aria-label="Reset search and category filters"
+          style={{
+            padding: "6px 10px",
+            borderRadius: 9999,
+            border: hasActiveFilters
+              ? "1px solid #2563eb"
+              : "1px solid rgba(148,163,184,0.6)",
+            background: hasActiveFilters ? "#eff6ff" : "#f3f4f6",
+            color: hasActiveFilters ? "#1d4ed8" : "#6b7280",
+            fontSize: "0.8rem",
+            fontWeight: 600,
+            cursor: hasActiveFilters ? "pointer" : "not-allowed",
+            opacity: hasActiveFilters ? 1 : 0.75,
+            alignSelf: "flex-start",
+          }}
+        >
+          Reset filters
+        </button>
 
         <div
           style={{
@@ -297,12 +329,57 @@ export default function NewsApp() {
 
           {filteredNews.length === 0 && (
             <div
+              role="status"
+              aria-live="polite"
               style={{
-                fontSize: "0.9rem",
-                color: "#6b7280",
+                padding: "20px 16px",
+                borderRadius: 14,
+                border: "1px dashed rgba(148,163,184,0.9)",
+                background: "#f8fafc",
+                textAlign: "center",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 8,
               }}
             >
-              No stories match your search/filter in this prototype.
+              <div
+                style={{
+                  fontSize: "0.95rem",
+                  fontWeight: 700,
+                  color: "#111827",
+                }}
+              >
+                No matching articles
+              </div>
+              <div
+                style={{
+                  fontSize: "0.85rem",
+                  color: "#4b5563",
+                  maxWidth: 340,
+                }}
+              >
+                {search.trim()
+                  ? `No stories match "${search.trim()}" in ${selectedCategory === "All" ? "all categories" : selectedCategory}.`
+                  : `No stories are available in ${selectedCategory}.`}
+              </div>
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                style={{
+                  marginTop: 4,
+                  padding: "6px 12px",
+                  borderRadius: 9999,
+                  border: "1px solid #2563eb",
+                  background: "#ffffff",
+                  color: "#1d4ed8",
+                  fontSize: "0.8rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Reset filters
+              </button>
             </div>
           )}
         </div>
