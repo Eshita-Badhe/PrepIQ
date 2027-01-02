@@ -31,6 +31,17 @@ from reportlab.lib.pagesizes import A4
 from werkzeug.datastructures import FileStorage
 from tempfile import NamedTemporaryFile
 from markupsafe import escape
+from auth_recovery import (
+    GENERIC_LOGIN_ERROR,
+    GENERIC_OTP_ERROR,
+    GENERIC_RESET_MESSAGE,
+    generate_otp,
+    is_valid_email_format,
+    make_challenge,
+    password_policy_errors,
+    resend_allowed,
+    verify_challenge,
+)
 
 from datetime import datetime, date, timedelta
 
@@ -256,30 +267,181 @@ def api_register():
         return jsonify({"error": str(e)}), 500
 
 # ---------- Login ----------
+def _send_code_email(email, code, subject, action):
+    msg = Message(subject, sender=app.config['MAIL_USERNAME'], recipients=[email])
+    msg.body = (
+        f"Your PrepIQ {action} code is: {code}. It expires in 5 minutes.\n"
+        "If you did not request this, you can ignore this email."
+    )
+    mail.send(msg)
+
+
 @app.route('/api/check-login', methods=['POST'])
 def check_login():
     data = request.get_json(force=True, silent=True) or {}
-    username = data.get('username', '').strip()
+    username = (data.get('username') or '').strip()
     password = data.get('password')
+    # Opt-in email-OTP second factor. The flag is stored per-username on the
+    # device (no MFA-enrollment column exists on `users` yet); once sent, the
+    # server does not complete login until /api/mfa/verify succeeds. Making
+    # MFA server-enforced needs an enrollment column -- admin decision.
+    mfa_enabled = bool(data.get('mfa_enabled'))
+
+    if not username or not password:
+        return jsonify(success=False, msg=GENERIC_LOGIN_ERROR), 401
 
     user_data, user_err = safe_single_row(
         "users",
-        "id, username, direct_login, password_hash",
+        "id, username, direct_login, password_hash, email",
         username=username
     )
     if user_err:
-        return jsonify(success=False, hint="internal"), 500
+        return jsonify(success=False, msg="Login is unavailable right now. Try again later."), 500
 
-    if not user_data:
-        return jsonify(success=False, hint='your pass')
+    # Generic failure: never reveal whether the username exists, which field
+    # was wrong, or any password hint.
+    if not user_data or not check_password_hash(user_data["password_hash"], password):
+        return jsonify(success=False, msg=GENERIC_LOGIN_ERROR), 401
 
-    stored_hash = user_data["password_hash"]
-    if not check_password_hash(stored_hash, password):
-        return jsonify(success=False, hint='your pass')
+    if mfa_enabled:
+        email = user_data.get("email")
+        if not email:
+            return jsonify(success=False, msg="Email verification is not available for this account."), 400
+        code = generate_otp()
+        session['pending_mfa'] = {
+            "user_id": user_data["id"],
+            "username": user_data["username"],
+            "direct_login": user_data.get("direct_login", False),
+            "resends": 0,
+            "challenge": make_challenge(code, pepper=app.secret_key),
+        }
+        try:
+            _send_code_email(email, code, "Your PrepIQ login verification code", "login verification")
+        except Exception as e:
+            print("MFA SEND ERROR:", e)
+            session.pop('pending_mfa', None)
+            return jsonify(success=False, msg="Could not send the verification code. Try again."), 502
+        return jsonify(
+            success=False,
+            mfa_required=True,
+            msg="Enter the verification code sent to your email.",
+        )
 
     user_obj = User(user_data["id"], user_data["username"], user_data.get("direct_login", False))
     login_user(user_obj)
     return jsonify(success=True)
+
+
+@app.route('/api/mfa/send', methods=['POST'])
+def api_mfa_send():
+    """Resend the login verification code for a pending MFA login."""
+    pending = session.get('pending_mfa')
+    if not pending:
+        return jsonify(success=True, msg="If a login is pending, a new code has been sent.")
+    if pending.get("resends", 0) >= 3:
+        return jsonify(success=False, msg="Too many codes requested. Log in again to restart verification."), 429
+    if not resend_allowed(pending.get("challenge")):
+        return jsonify(success=True, msg="A code was sent recently. Wait a minute before requesting another.")
+    user_data, user_err = safe_single_row("users", "email", id=pending["user_id"])
+    if user_err or not user_data or not user_data.get("email"):
+        return jsonify(success=True, msg="If a login is pending, a new code has been sent.")
+    code = generate_otp()
+    pending["challenge"] = make_challenge(code, pepper=app.secret_key)
+    pending["resends"] = pending.get("resends", 0) + 1
+    session['pending_mfa'] = pending
+    try:
+        _send_code_email(user_data["email"], code, "Your PrepIQ login verification code", "login verification")
+    except Exception as e:
+        print("MFA RESEND ERROR:", e)
+        return jsonify(success=False, msg="Could not send the verification code. Try again."), 502
+    return jsonify(success=True, msg="A new verification code has been sent.")
+
+
+@app.route('/api/mfa/verify', methods=['POST'])
+def api_mfa_verify():
+    """Complete a pending MFA login; the session is only logged in here."""
+    data = request.get_json(force=True, silent=True) or {}
+    pending = session.get('pending_mfa')
+    if not pending:
+        return jsonify(success=False, msg=GENERIC_OTP_ERROR), 401
+    status, updated = verify_challenge(
+        pending.get("challenge"), data.get('otp'), pepper=app.secret_key
+    )
+    if status != "ok":
+        if updated is None:  # expired or locked: restart from password login
+            session.pop('pending_mfa', None)
+        else:
+            pending["challenge"] = updated
+            session['pending_mfa'] = pending
+        return jsonify(success=False, msg=GENERIC_OTP_ERROR), 401
+    session.pop('pending_mfa', None)
+    login_user(User(pending["user_id"], pending["username"], pending.get("direct_login", False)))
+    return jsonify(success=True)
+
+
+# ---------- Forgot / reset password ----------
+@app.route('/api/forgot-password', methods=['POST'])
+def api_forgot_password():
+    """Email a reset code. Always the same generic response, whether or not
+    the email belongs to an account (no account enumeration). Unlike
+    /api/send-otp this must accept already-registered emails, so it does not
+    use is_email_valid()."""
+    data = request.get_json(force=True, silent=True) or {}
+    email = (data.get('email') or '').strip()
+    if is_valid_email_format(email):
+        user_data, user_err = safe_single_row("users", "id, email", email=email)
+        existing = session.get('password_reset') or {}
+        if user_data and not user_err and resend_allowed(existing.get("challenge")):
+            code = generate_otp()
+            session['password_reset'] = {
+                "user_id": user_data["id"],
+                "challenge": make_challenge(code, pepper=app.secret_key),
+            }
+            try:
+                _send_code_email(email, code, "Your PrepIQ password reset code", "password reset")
+            except Exception as e:
+                # Logged only: the response stays generic either way.
+                print("FORGOT PASSWORD SEND ERROR:", e)
+    return jsonify(success=True, msg=GENERIC_RESET_MESSAGE)
+
+
+@app.route('/api/reset-password', methods=['POST'])
+def api_reset_password():
+    data = request.get_json(force=True, silent=True) or {}
+    new_password = data.get('new_password') or ''
+    problems = password_policy_errors(new_password)
+    if problems:
+        return jsonify(
+            success=False,
+            msg="New password needs: " + ", ".join(problems) + ".",
+        ), 400
+    pending = session.get('password_reset')
+    if not pending:
+        return jsonify(success=False, msg=GENERIC_OTP_ERROR), 401
+    status, updated = verify_challenge(
+        pending.get("challenge"), data.get('otp'), pepper=app.secret_key
+    )
+    if status != "ok":
+        if updated is None:
+            session.pop('password_reset', None)
+        else:
+            pending["challenge"] = updated
+            session['password_reset'] = pending
+        return jsonify(success=False, msg=GENERIC_OTP_ERROR), 401
+    session.pop('password_reset', None)
+    session.pop('pending_mfa', None)
+    if not supabase_available():
+        return jsonify(success=False, msg="Password reset is unavailable right now. Try again later."), 500
+    update = (
+        supabase_server.table("users")
+        .update({"password_hash": generate_password_hash(new_password)})
+        .eq("id", pending["user_id"])
+        .execute()
+    )
+    if getattr(update, "error", None):
+        print("RESET PASSWORD UPDATE ERROR:", update.error)
+        return jsonify(success=False, msg="Could not update the password. Request a new code and try again."), 500
+    return jsonify(success=True, msg="Password updated. Log in with your new password.")
 
 @app.route("/api/me", methods=["GET"])
 def api_me():
@@ -313,7 +475,7 @@ def api_logout():
             logout_user()
 
         # Clear any OTP / custom data from Flask session
-        session_keys = ["otp", "otp_time"]
+        session_keys = ["otp", "otp_time", "pending_mfa", "password_reset"]
         for k in session_keys:
             session.pop(k, None)
 
@@ -793,10 +955,6 @@ def api_file_url():
         return jsonify(success=False, msg=f"No public URL for key: {key}"), 404
 
     return jsonify(success=True, url=public_url)
-
-    stored_hash = user_data["password_hash"]
-    if not check_password_hash(stored_hash, password):
-        return jsonify(success=False, hint='your pass')
 
 # ---------- Chat Bot ----------
 llm = ChatGroq(
