@@ -1,8 +1,13 @@
 // src/apps/ProfileApp.jsx
 import React, { useState, useEffect } from "react";
 import userImg from "../assets/user.png";
+import { formatLastSeen } from "../utils/timeAndStreak";
 
-export default function ProfileApp({ openWindow }) {
+export default function ProfileApp({
+  openWindow,
+  streak: syncedStreak,
+  lastSeen: syncedLastSeen,
+}) {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
   const [error, setError] = useState("");
@@ -79,8 +84,8 @@ useEffect(() => {
     const mockProfile = {
       name: "Eshita Badhe",
       role: "Computer Science Student",
-      streak: 7,
-      lastSeen: "Today, 6:00 PM",
+      streak: 0,
+      lastSeen: "Today",
       details: "Building AI-powered tools",
       isComplete: true,
     };
@@ -153,6 +158,11 @@ useEffect(() => {
 
   if (loading) return <div>Loading user profile...</div>;
   if (!user) return <div>Unable to load profile. {error}</div>;
+
+  const displayStreak = typeof syncedStreak === "number" ? syncedStreak : user.streak;
+  const displayLastSeen = syncedLastSeen
+    ? formatLastSeen(syncedLastSeen)
+    : user.lastSeen;
 
   // open "Complete Profile" window
   function openProfileFormWindow() {
@@ -287,7 +297,7 @@ useEffect(() => {
             {user.details}
           </div>
           <div style={{ color: "#888", fontSize: "11px", marginTop: 4 }}>
-            Last seen: {user.lastSeen}
+            Last seen: {displayLastSeen}
           </div>
           {error && (
             <div style={{ color: "red", fontSize: "11px", marginTop: 4 }}>
@@ -301,7 +311,9 @@ useEffect(() => {
       <div className="stats-grid">
         <div className="stat-card">
           <div style={{ fontSize: "11px", color: "#666" }}>CURRENT STREAK</div>
-          <div className="stat-val">🔥 {user.streak} Days</div>
+          <div className="stat-val">
+            🔥 {displayStreak} {displayStreak === 1 ? "Day" : "Days"}
+          </div>
         </div>
         <div className="stat-card">
           <div style={{ fontSize: "11px", color: "#666" }}>STATUS</div>

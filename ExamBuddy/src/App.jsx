@@ -11,6 +11,15 @@ import FileViewerApp from "./apps/FileViewerApp";
 import "./styles/win7.css";
 import wallpaperImg from "./assets/wallpaper.jpg";
 import { DraggableCalendar, renderYearCalendar } from "./components/Calendar";
+import {
+  formatFullDate,
+  formatLiveTime,
+  formatShortTime,
+  formatSystemDate,
+  getLocalDateKey,
+  loadLocalStreak,
+  syncActivityStreak,
+} from "./utils/timeAndStreak";
 import GenerateNotes from "./apps/GenerateNotes";
 import GenerateMindMap from "./apps/GenerateMindMaps";
 import SettingsApp from "./apps/SettingsApp";
@@ -213,11 +222,17 @@ export default function Win7Desktop() {
   const [darkMode, setDarkMode] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
 
-  const [time, setTime] = useState("");
-  const [date, setDate] = useState("");
+  const [now, setNow] = useState(() => new Date());
+  const [streakInfo, setStreakInfo] = useState(() => loadLocalStreak());
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [screensaverOpen, setScreensaverOpen] = useState(false);
+
+  const time = formatShortTime(now);
+  const liveTime = formatLiveTime(now);
+  const date = formatSystemDate(now);
+  const fullDate = formatFullDate(now);
+  const todayKey = getLocalDateKey(now);
 
   // power handlers
   function handleSignOut() {
@@ -255,19 +270,26 @@ export default function Win7Desktop() {
 }, [openWindow]);
 
 
-  // clock
+  // system clock synchronized across taskbar, Start menu, and Calendar
   useEffect(() => {
-    const update = () => {
-      const now = new Date();
-      setTime(
-        now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      );
-      setDate(now.toLocaleDateString());
-    };
+    const update = () => setNow(new Date());
     update();
     const int = setInterval(update, 1000);
     return () => clearInterval(int);
   }, []);
+
+  // keep activity streak synchronized on load and across midnight rollover
+  useEffect(() => {
+    let active = true;
+    syncActivityStreak(todayKey).then((result) => {
+      if (active) {
+        setStreakInfo({ streak: result.streak, lastSeen: result.lastSeen });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [todayKey]);
 
   // current user
   useEffect(() => {
@@ -328,7 +350,14 @@ export default function Win7Desktop() {
           return <GamesApp username={currentUser?.username} />;
         }
         if (name === "Profile") {
-          return <ProfileApp user={currentUser} />;
+          return (
+            <ProfileApp
+              openWindow={wmOpenWindow}
+              user={currentUser}
+              streak={streakInfo.streak}
+              lastSeen={streakInfo.lastSeen}
+            />
+          );
         }
         if (name === "GenerateNotes") {
           return <GenerateNotes username={currentUser?.username} />;
@@ -454,7 +483,7 @@ const allPrograms = [
               <div className="start-left-header">
                 <div className="start-left-header-title">Programs</div>
                 <div className="start-left-header-date">
-                  {new Date().toLocaleDateString()}
+                  {date}
                 </div>
               </div>
 
@@ -587,26 +616,33 @@ const allPrograms = [
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
+                borderBottom: "1px solid #e0e0e0",
+                paddingBottom: 8,
               }}
             >
-              <div style={{ fontWeight: 700 }}>
-                {new Date().getFullYear()}
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 16 }}>
+                  {liveTime}
+                </div>
+                <div style={{ fontSize: 12, color: "#555" }}>
+                  {fullDate}
+                </div>
               </div>
-              <button
-                onClick={() => setCalendarOpen(false)}
+              <div
                 style={{
-                  border: "none",
-                  background: "transparent",
-                  fontSize: 18,
-                  cursor: "pointer",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  padding: "4px 10px",
+                  borderRadius: 6,
+                  background: "#fff4e5",
+                  color: "#b45309",
                 }}
-                aria-label="Close calendar"
               >
-                ✕
-              </button>
+                🔥 {streakInfo.streak} {streakInfo.streak === 1 ? "Day" : "Days"} Streak
+              </div>
             </div>
             <div style={{ marginTop: 8 }}>
-              {renderYearCalendar(new Date().getFullYear())}
+              {renderYearCalendar(now.getFullYear(), now)}
             </div>
           </div>
         </DraggableCalendar>

@@ -1,7 +1,14 @@
 // src/components/Calendar.jsx
 import React, { useState, useEffect, useRef } from "react";
 
-export function renderYearCalendar(year = new Date().getFullYear()) {
+export function renderYearCalendar(
+  year = new Date().getFullYear(),
+  today = new Date()
+) {
+  const todayYear = today.getFullYear();
+  const todayMonth = today.getMonth();
+  const todayDate = today.getDate();
+
   const months = [...Array(12)].map((_, i) => {
     const first = new Date(year, i, 1);
     const days = new Date(year, i + 1, 0).getDate();
@@ -24,23 +31,36 @@ export function renderYearCalendar(year = new Date().getFullYear()) {
               fontSize: 12,
             }}
           >
-            {["S", "M", "T", "W", "T", "F", "S"].map((d) => (
-              <div key={d} style={{ textAlign: "center", fontWeight: 600 }}>
+            {["S", "M", "T", "W", "T", "F", "S"].map((d, dayIdx) => (
+              <div key={dayIdx} style={{ textAlign: "center", fontWeight: 600 }}>
                 {d}
               </div>
             ))}
-            {m.cells.map((c, idx) => (
-              <div
-                key={idx}
-                style={{
-                  height: 18,
-                  textAlign: "center",
-                  opacity: c ? 1 : 0.2,
-                }}
-              >
-                {c || ""}
-              </div>
-            ))}
+            {m.cells.map((c, idx) => {
+              const isToday =
+                c !== null &&
+                year === todayYear &&
+                m.i === todayMonth &&
+                c === todayDate;
+              return (
+                <div
+                  key={idx}
+                  aria-current={isToday ? "date" : undefined}
+                  style={{
+                    height: 18,
+                    lineHeight: "18px",
+                    textAlign: "center",
+                    opacity: c ? 1 : 0.2,
+                    background: isToday ? "#2f6ab8" : "transparent",
+                    color: isToday ? "#fff" : "inherit",
+                    borderRadius: isToday ? 4 : 0,
+                    fontWeight: isToday ? 700 : 400,
+                  }}
+                >
+                  {c || ""}
+                </div>
+              );
+            })}
           </div>
         </div>
       ))}
