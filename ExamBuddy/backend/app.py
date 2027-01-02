@@ -1758,157 +1758,6 @@ def upload_mindmap_to_supabase(username: str, topic: str, pdf_bytes: bytes) -> s
 
     return f"{SUPABASE_URL}/storage/v1/object/public/{STORAGE_BUCKET}/{key}"
 
-# ---------- Settings App------------------
-# settings_routes.py
-from flask import Blueprint
-from flask_login import login_required
-from werkzeug.utils import secure_filename
-
-settings_bp = Blueprint("settings", __name__, url_prefix="/api/settings")
-
-UPLOAD_DIR = "static/backgrounds"
-
-@settings_bp.route("", methods=["GET"])
-@login_required
-def get_settings():
-    # Example: settings stored on user model
-    return jsonify({
-        "theme": current_user.theme or "light",
-        "background_url": current_user.background_url or ""
-    })
-
-@settings_bp.route("/theme", methods=["POST"])
-@login_required
-def update_theme():
-    data = request.get_json() or {}
-    theme = data.get("theme", "light")
-    if theme not in ["light", "dark"]:
-        return jsonify({"error": "invalid theme"}), 400
-    current_user.theme = theme
-    # db.session.commit()
-    return jsonify({"theme": theme})
-
-@settings_bp.route("/background", methods=["POST"])
-@login_required
-def update_background():
-    if "background" not in request.files:
-        return jsonify({"error": "no file"}), 400
-    f = request.files["background"]
-    filename = secure_filename(f.filename)
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    path = os.path.join(UPLOAD_DIR, filename)
-    f.save(path)
-    url = f"/{path}"
-    current_user.background_url = url
-    # db.session.commit()
-    return jsonify({"background_url": url})
-
-auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
-
-@auth_bp.route("/signout", methods=["POST"])
-@login_required
-def signout():
-    logout_user()
-    return jsonify({"success": True})
-
-#--------- FeedBack App -----------
-# feedback_routes.py
-from flask import Blueprint, request, jsonify
-from flask_login import login_required, current_user
-from datetime import datetime
-
-feedback_bp = Blueprint("feedback", __name__, url_prefix="/api/feedback")
-
-@feedback_bp.route("", methods=["POST"])
-@login_required
-def create_feedback():
-    data = request.get_json() or {}
-    text = data.get("text", "").strip()
-    if not text:
-        return jsonify({"error": "empty"}), 400
-
-    # Example: persist feedback
-    # fb = Feedback(user_id=current_user.id, text=text, created_at=datetime.utcnow())
-    # db.session.add(fb); db.session.commit()
-
-    return jsonify({"success": True, "timestamp": datetime.utcnow().isoformat()})
-
-#---------Games App-----------
-# games_routes.py
-from flask import Blueprint, request, jsonify
-from flask_login import login_required, current_user
-import random
-
-games_bp = Blueprint("games", __name__, url_prefix="/api/games")
-
-@games_bp.route("/profile", methods=["GET"])
-@login_required
-def games_profile():
-    # Example: compute from DB and feedback
-    return jsonify({
-        "user_id": current_user.id,
-        "level": 3,
-        "xp": 1200,
-        "preferred_methods": ["quiz", "flashcards", "active_recall"],
-        "progress": {"completed_challenges": 42}
-    })
-
-@games_bp.route("/leaderboard", methods=["GET"])
-@login_required
-def leaderboard():
-    # Example static data; in real app query aggregated stats
-    entries = [
-        {"user_id": 1, "username": "Alice", "points": 2500},
-        {"user_id": 2, "username": "Bob", "points": 2200},
-    ]
-    return jsonify({"entries": entries})
-
-@games_bp.route("/challenge", methods=["POST"])
-@login_required
-def challenge():
-    data = request.get_json() or {}
-    mode = data.get("mode", "quiz")
-    # Use user prefs + feedback-driven rules to generate challenge
-    base_prompt = {
-        "quiz": "Answer this MCQ about today's topic.",
-        "flashcards": "Recall the definition of spaced repetition.",
-        "riddles": "Solve this logic riddle related to algorithms.",
-        "talks": "Explain this concept in your own words.",
-        "active_recall": "Write everything you remember about linked lists.",
-    }.get(mode, "Practice a concept in your own words.")
-    return jsonify({
-        "mode": mode,
-        "prompt": base_prompt,
-        "difficulty": random.choice(["easy", "medium", "hard"])
-    })
-
-#------------Voice Bot--------------
-# voicebot_routes.py
-from flask import Blueprint, request, jsonify
-from flask_login import login_required, current_user
-from datetime import datetime
-
-voicebot_bp = Blueprint("voicebot", __name__, url_prefix="/api/voicebot")
-
-@voicebot_bp.route("/message", methods=["POST"])
-@login_required
-def voicebot_message():
-    data = request.get_json() or {}
-    content = data.get("content", "")
-    history = data.get("history", [])
-
-    # Here you would call your LLM / RAG pipeline
-    reply = f"I heard: {content}. Let's keep going with your study plan."
-
-    # Persist context
-    # conv = Conversation(user_id=current_user.id, messages=history + [{"role": "assistant", "content": reply}])
-    # db.session.add(conv); db.session.commit()
-
-    return jsonify({
-        "reply": reply,
-        "timestamp": datetime.utcnow().isoformat()
-    })
-
 #-------------Planner App------------------
 # planner_routes.py
 from flask import Blueprint, request, jsonify
@@ -1944,22 +1793,7 @@ def save_plan():
     # db.session.add(...); db.session.commit()
     return jsonify({"success": True})
 
-#----------------News App -----------------
-# news_routes.py
-from flask import Blueprint, request, jsonify
-
-news_bp = Blueprint("news", __name__, url_prefix="/api/news")
-
-@news_bp.route("", methods=["GET"])
-def get_news():
-    domain = request.args.get("domain", "ai")
-    # Call external news API / your scraper here
-    # For now, dummy articles:
-    articles = [
-        {"id": 1, "title": f"Latest {domain} update 1", "url": "https://example.com/1"},
-        {"id": 2, "title": f"Latest {domain} update 2", "url": "https://example.com/2"},
-    ]
-    return jsonify({"articles": articles})
+app.register_blueprint(planner_bp)
 
 #-------------- Browser App----------------
 # Resource search + SSRF-safe scraping live in browser_sources.py
@@ -2041,6 +1875,8 @@ def download_note():
         download_name="note.txt",
         mimetype="text/plain"
     )
+
+app.register_blueprint(notepad_bp)
 
 # Games
 def get_topic_chunks(username: str, topic: str, top_k=12):
